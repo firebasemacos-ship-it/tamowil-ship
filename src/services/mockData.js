@@ -1409,7 +1409,9 @@ export async function getSafeTransactions() {
       refStr.startsWith('STL-') ||
       refStr.startsWith('PAY-') ||
       refStr.startsWith('TXN-') ||
-      refStr.startsWith('TX-');
+      refStr.startsWith('TX-') ||
+      refStr.startsWith('CP-') ||
+      refStr.startsWith('REV-CP-');
     const logicalKey = isUniqueRefOp ? `${t.safeId}_${refStr}_${t.type}` : (t.id ? t.id : `${t.safeId}_${refStr}_${t.type}`);
     const idKey = t.id || logicalKey;
     if (!seenKeys.has(logicalKey) && !seenKeys.has(idKey)) {
@@ -1776,7 +1778,7 @@ export async function resetSystemData() {
   await supabase.from('payout_requests').delete().neq('id', '0');
   await supabase.from('driver_settlements').delete().neq('id', '0');
   await supabase.from('safe_transactions').delete().neq('id', '0');
-  await supabase.from('safes').update({ balance: 0, initial_balance: 0 }).neq('id', META_SAFE_ID);
+  await supabase.from('safes').update({ balance: 0, initial_balance: 0 }).neq('code', 'SYS_META');
   await supabase.from('drivers').update({ cod_collected: 0, cod_settled: 0, pending_settlement: 0 }).neq('id', '0');
   await supabase.from('merchants').update({ wallet_balance: 0 }).neq('id', '0');
   return true;

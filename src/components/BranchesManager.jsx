@@ -41,7 +41,8 @@ const PERM_OPTIONS = [
   { id: 'reports', ar: 'التقارير المالية', en: 'Financial Reports' },
   { id: 'employees', ar: 'موظفو الفرع', en: 'Branch Staff' },
   { id: 'tickets', ar: 'تذاكر الدعم', en: 'Support Tickets' },
-  { id: 'logs', ar: 'سجل حركات الفرع (Log)', en: 'Branch Audit Log' }
+  { id: 'logs', ar: 'سجل حركات الفرع (Log)', en: 'Branch Audit Log' },
+  { id: 'partners', ar: 'الجهات المتعاونة', en: 'Cooperating Entities' }
 ];
 
 export default function BranchesManager() {

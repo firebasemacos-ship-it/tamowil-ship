@@ -1358,10 +1358,18 @@ export default function ShipmentsTable() {
         </div>
       )}
 
-      {/* Printable Area (Manifest or Waybill) */}
-      <div className="printable-area hide-on-screen" dir="rtl">
+      {/* Printable Area (Manifest A4 or Individual Waybill A5) */}
+      <div className={`printable-area hide-on-screen ${printType === 'waybill' ? 'print-sheet-a5' : 'print-sheet-a4'}`} dir="rtl">
+        <style>{`
+          @media print {
+            @page {
+              size: ${printType === 'waybill' ? 'A5 portrait' : 'A4 portrait'} !important;
+              margin: ${printType === 'waybill' ? '6mm' : '12mm'} !important;
+            }
+          }
+        `}</style>
         {printType === 'waybill' && selectedShipment ? (
-          <div className="wb-page">
+          <div className="wb-page wb-page-a5">
             {/* HEADER */}
             <div className="wb-header" style={{ marginBottom: '20px', paddingBottom: '15px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>

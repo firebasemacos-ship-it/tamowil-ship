@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import * as db from '@/services/mockData';
+import * as partnerDb from '@/services/partnerService';
 import { supabase } from '@/services/supabaseClient';
 
 const AppContext = createContext();
@@ -160,6 +161,14 @@ export function AppProvider({ children }) {
 
   const [safes, setSafes] = useState([]);
   const [safeTransactions, setSafeTransactions] = useState([]);
+  const [partnersBundle, setPartnersBundle] = useState({
+    partners: [],
+    trips: [],
+    shipments: [],
+    logs: [],
+    custodies: [],
+    settlements: []
+  });
 
   // Load all Supabase data
   const refreshAllData = async () => {
@@ -177,7 +186,8 @@ export function AppProvider({ children }) {
         statsData,
         employeesData,
         safesData,
-        safeTxsData
+        safeTxsData,
+        partnersData
       ] = await Promise.all([
         db.getBranches(),
         db.getShipments(),
@@ -191,7 +201,8 @@ export function AppProvider({ children }) {
         db.getDashboardStats(),
         db.getEmployees(),
         db.getSafes(),
-        db.getSafeTransactions()
+        db.getSafeTransactions(),
+        partnerDb.getPartnersBundle(true)
       ]);
 
       setBranches(branchesData);
@@ -207,6 +218,7 @@ export function AppProvider({ children }) {
       setEmployees(employeesData);
       setSafes(safesData);
       setSafeTransactions(safeTxsData);
+      if (partnersData) setPartnersBundle(partnersData);
     } catch (e) {
       console.error('Error refreshing data from Supabase:', e);
     } finally {
@@ -223,11 +235,11 @@ export function AppProvider({ children }) {
       try {
         const [
           branchesData, shipmentsData, merchantsData, payoutsData, txLogData,
-          driversData, settlementsData, pricingData, ticketsData, statsData, safesData, safeTxsData
+          driversData, settlementsData, pricingData, ticketsData, statsData, safesData, safeTxsData, partnersData
         ] = await Promise.all([
           db.getBranches(), db.getShipments(), db.getUsers(), db.getPayoutRequests(), db.getTransactionLog(),
           db.getDrivers(), db.getDriverSettlements(), db.getCityPricing(), db.getTickets(), db.getDashboardStats(),
-          db.getSafes(), db.getSafeTransactions()
+          db.getSafes(), db.getSafeTransactions(), partnerDb.getPartnersBundle(false)
         ]);
         setBranches(branchesData);
         setShipmentsList(shipmentsData);
@@ -241,6 +253,7 @@ export function AppProvider({ children }) {
         setDashboardStats(statsData);
         setSafes(safesData);
         setSafeTransactions(safeTxsData);
+        if (partnersData) setPartnersBundle(partnersData);
       } catch (e) {
         console.error('Error refreshing realtime data:', e);
       }
@@ -276,15 +289,15 @@ export function AppProvider({ children }) {
   // Wrapper actions that call Supabase and then refresh the local state silently for instant reflection
   const wrapAction = (actionFn) => async (...args) => {
     try {
-      await actionFn(...args);
+      const actionResult = await actionFn(...args);
       const [
         branchesData, shipmentsData, merchantsData, payoutsData, txLogData,
         driversData, settlementsData, pricingData, ticketsData, statsData, employeesData,
-        safesData, safeTxsData
+        safesData, safeTxsData, partnersData
       ] = await Promise.all([
         db.getBranches(), db.getShipments(), db.getUsers(), db.getPayoutRequests(), db.getTransactionLog(),
         db.getDrivers(), db.getDriverSettlements(), db.getCityPricing(), db.getTickets(), db.getDashboardStats(), db.getEmployees(),
-        db.getSafes(), db.getSafeTransactions()
+        db.getSafes(), db.getSafeTransactions(), partnerDb.getPartnersBundle(true)
       ]);
       setBranches(branchesData);
       setShipmentsList(shipmentsData);
@@ -299,6 +312,8 @@ export function AppProvider({ children }) {
       setEmployees(employeesData);
       setSafes(safesData);
       setSafeTransactions(safeTxsData);
+      if (partnersData) setPartnersBundle(partnersData);
+      return actionResult;
     } catch (e) {
       console.error('Error executing action:', e);
       throw e;
@@ -371,6 +386,15 @@ export function AppProvider({ children }) {
   const scopedEmployees = employees.filter(e => matchesActiveBranch(e.branchId));
   const scopedTickets = tickets.filter(t => matchesActiveBranch(t.branchId));
 
+  // Scoped Cooperating Entities (Standalone Module, Branch-Aware)
+  const scopedCoopPartners = (partnersBundle.partners || []).filter(p => matchesActiveBranch(p.branchId));
+  const scopedCoopPartnerIds = new Set(scopedCoopPartners.map(p => p.id));
+  const scopedCoopTrips = (partnersBundle.trips || []).filter(t => scopedCoopPartnerIds.has(t.partnerId) || matchesActiveBranch(t.branchId));
+  const scopedCoopShipments = (partnersBundle.shipments || []).filter(s => scopedCoopPartnerIds.has(s.partnerId) || matchesActiveBranch(s.branchId));
+  const scopedCoopLogs = (partnersBundle.logs || []).filter(l => scopedCoopPartnerIds.has(l.partnerId));
+  const scopedCoopCustodies = (partnersBundle.custodies || []).filter(c => scopedCoopPartnerIds.has(c.partnerId));
+  const scopedCoopSettlements = (partnersBundle.settlements || []).filter(st => scopedCoopPartnerIds.has(st.partnerId));
+
   const filteredShipments = scopedShipments.filter(s => isWithinFilter(s.created_at || s.createdAt || s.date));
   const filteredPayouts = scopedPayouts.filter(p => isWithinFilter(p.requested_at || p.requestedAt || p.date));
   const filteredTxLog = scopedTxLog.filter(tx => isWithinFilter(tx.date || tx.created_at));
@@ -432,6 +456,7 @@ export function AppProvider({ children }) {
       logout: () => {
         setCurrentUser(null);
         setActiveBranchFilter('MAIN');
+        localStorage.removeItem('vanex_current_user_prod_v1');
         localStorage.removeItem('vanex_current_user');
       },
       updateAdminData,
@@ -531,7 +556,58 @@ export function AppProvider({ children }) {
       transferBetweenSafes: wrapAction(db.transferBetweenSafes),
       resetSystemData: wrapAction(db.resetSystemData),
       updateTicketStatus: wrapAction(db.updateTicketStatus),
-      addTicketReply: wrapAction(db.addTicketReply)
+      addTicketReply: wrapAction(db.addTicketReply),
+
+      // Cooperating Entities Standalone Module State & Actions
+      cooperatingPartners: scopedCoopPartners,
+      partnerTrips: scopedCoopTrips,
+      partnerShipments: scopedCoopShipments,
+      partnerLogs: scopedCoopLogs,
+      partnerCustodies: scopedCoopCustodies,
+      partnerSettlements: scopedCoopSettlements,
+      saveCoopPartner: wrapAction((data) => partnerDb.savePartner({ ...data, branchId: data.branchId || effectiveBranchId })),
+      deleteCoopPartner: wrapAction(partnerDb.deletePartner),
+      createCoopTrip: wrapAction((data) => partnerDb.createPartnerTrip({
+        ...data,
+        branchId: data.branchId || effectiveBranchId,
+        actor: currentUser?.name || 'المدير العام'
+      })),
+      addShipmentsToCoopTrip: wrapAction((data) => partnerDb.addShipmentsToTrip({
+        ...data,
+        actor: currentUser?.name || 'المدير العام'
+      })),
+      updateCoopShipmentDetails: wrapAction(partnerDb.updatePartnerShipmentDetails),
+      deleteCoopShipment: wrapAction(partnerDb.deletePartnerShipment),
+      updateCoopTripStatus: wrapAction((data) => partnerDb.updatePartnerTripStatus({
+        ...data,
+        actor: currentUser?.name || 'المدير العام'
+      })),
+      updateCoopShipmentStatus: wrapAction((data) => {
+        const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
+        return partnerDb.updatePartnerShipmentStatus({
+          ...data,
+          safeId: data.safeId || defaultSafe,
+          actor: currentUser?.name || 'المدير العام'
+        });
+      }),
+      addCoopCustody: wrapAction((data) => {
+        const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
+        return partnerDb.addPartnerCustody({
+          ...data,
+          safeId: data.safeId || defaultSafe,
+          branchId: data.branchId || effectiveBranchId,
+          actor: currentUser?.name || 'المدير العام'
+        });
+      }),
+      createCoopSettlement: wrapAction((data) => {
+        const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
+        return partnerDb.createPartnerSettlement({
+          ...data,
+          safeId: data.safeId || defaultSafe,
+          branchId: data.branchId || effectiveBranchId,
+          actor: currentUser?.name || 'المدير العام'
+        });
+      })
     }}>
       {children}
     </AppContext.Provider>
