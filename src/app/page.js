@@ -16,11 +16,12 @@ import SafesManager from '@/components/SafesManager';
 import SystemLogView from '@/components/SystemLogView';
 import BranchesManager from '@/components/BranchesManager';
 import CooperatingEntities from '@/components/CooperatingEntities';
+import TripsManager from '@/components/TripsManager';
 import GlobalDateFilter from '@/components/GlobalDateFilter';
 
 const TAB_TITLES = {
   0: { ar: 'لوحة التحكم الرئيسية', en: 'Dashboard Overview' },
-  1: { ar: 'إدارة الشحنات والرحلات', en: 'Shipments & Trips' },
+  1: { ar: 'إدارة الشحنات', en: 'Shipments' },
   2: { ar: 'المحافظ والمدفوعات', en: 'Wallets & Payouts' },
   3: { ar: 'إدارة السائقين', en: 'Drivers Management' },
   4: { ar: 'المتاجر والتجار', en: 'Merchants' },
@@ -32,6 +33,7 @@ const TAB_TITLES = {
   10: { ar: 'سجل حركات النظام', en: 'System Logs' },
   11: { ar: 'إدارة الفروع', en: 'Branches Management' },
   12: { ar: 'الجهات المتعاونة', en: 'Cooperating Entities' },
+  13: { ar: 'الرحلات', en: 'Trips' },
 };
 
 export default function AdminPage() {
@@ -69,6 +71,7 @@ export default function AdminPage() {
       const allowedViews = [
         { id: 0, perm: 'overview' },
         { id: 1, perm: 'shipments' },
+        { id: 13, perm: 'trips' },
         { id: 12, perm: 'partners' },
         { id: 2, perm: 'wallet' },
         { id: 3, perm: 'drivers' },
@@ -119,7 +122,7 @@ export default function AdminPage() {
 
   const views = {
     0: <Overview onNavigate={handleTabChange} />,
-    1: <ShipmentsTable />,
+    1: <ShipmentsTable onNavigate={handleTabChange} />,
     2: <WalletManager />,
     3: <DriversManager />,
     4: <MerchantsList />,
@@ -131,6 +134,7 @@ export default function AdminPage() {
     10: <SystemLogView />,
     11: <BranchesManager />,
     12: <CooperatingEntities />,
+    13: <TripsManager onNavigate={handleTabChange} />,
   };
 
   const activeTitle = TAB_TITLES[activeTab] || TAB_TITLES[0];
@@ -247,8 +251,8 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* Show Global Date Filter on analytics/core modules (hide on standalone Cooperating Entities which has its own filters) */}
-        {activeTab !== 12 && <GlobalDateFilter />}
+        {/* Show Global Date Filter on analytics/core modules (hide on standalone Cooperating Entities & Trips) */}
+        {activeTab !== 12 && activeTab !== 13 && <GlobalDateFilter />}
         {views[activeTab] ?? <Overview onNavigate={handleTabChange} />}
       </main>
 

@@ -14,8 +14,12 @@ const NAV_GROUPS = [
         icon: <svg width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>,
       },
       {
-        id: 1, perm: 'shipments', ar: 'إدارة الشحنات والرحلات', en: 'Shipments & Trips',
+        id: 1, perm: 'shipments', ar: 'إدارة الشحنات', en: 'Shipments',
         icon: <svg width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h11a2 2 0 012 2v3m0 0h3l3 4v4h-3m-3-4H8m0 0a2 2 0 100 4 2 2 0 000-4zm9 0a2 2 0 100 4 2 2 0 000-4z"/></svg>,
+      },
+      {
+        id: 13, perm: 'trips', ar: 'الرحلات', en: 'Trips', badgeKey: 'trips',
+        icon: <svg width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 000-7h-11a3.5 3.5 0 010-7H15"/><circle cx="18" cy="5" r="3"/></svg>,
       },
       {
         id: 12, perm: 'partners', ar: 'الجهات المتعاونة', en: 'Cooperating Entities', badgeKey: 'partners',
@@ -90,6 +94,7 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
     activeBranchObj,
     activeBranchFilter,
     cooperatingPartners,
+    coreTrips,
     dashboardStats,
     logout,
     updateAdminData,
@@ -167,6 +172,8 @@ export default function Sidebar({ activeTab, setActiveTab, isOpen = false, onClo
                     const badgeCount =
                       item.badgeKey === 'partners'
                         ? cooperatingPartners?.length || 0
+                        : item.badgeKey === 'trips'
+                        ? coreTrips?.length || 0
                         : item.badgeKey === 'payouts'
                         ? dashboardStats?.pendingPayoutsCount || 0
                         : 0;

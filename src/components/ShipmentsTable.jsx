@@ -82,10 +82,29 @@ function InfoCard({ title, color, icon, rows }) {
 /* ─────────────────────────────────────────────
    Main Component
 ───────────────────────────────────────────── */
-export default function ShipmentsTable() {
-  const { lang, shipmentsList, merchants, updateShipmentStatus, addShipment, editShipment, deleteShipment, assignDriverToShipment, recordWaybillPrinted, drivers, cityPricing, theme } = useApp();
+export default function ShipmentsTable({ onNavigate }) {
+  const {
+    lang,
+    shipmentsList,
+    merchants,
+    updateShipmentStatus,
+    addShipment,
+    editShipment,
+    deleteShipment,
+    assignDriverToShipment,
+    assignBranchToShipment,
+    bulkAssignAndCreateTrip,
+    coreTrips,
+    branches,
+    recordWaybillPrinted,
+    drivers,
+    cityPricing,
+    theme
+  } = useApp();
   const isAr = lang === 'ar';
   const isDark = theme === 'dark';
+
+  const activeBranches = (branches || []).filter(b => b.active !== false);
 
   const [selectedShipment, setSelectedShipment] = useState(null);
   const [selectedForBulk, setSelectedForBulk] = useState([]);
@@ -118,11 +137,20 @@ export default function ShipmentsTable() {
 
   const [showEdit, setShowEdit] = useState(false);
   const [editForm, setEditForm] = useState(null);
+  const [bulkAssignType, setBulkAssignType] = useState('driver'); // 'driver' | 'branch'
   const [bulkDriverId, setBulkDriverId] = useState('');
+  const [bulkBranchId, setBulkBranchId] = useState('');
+  const [bulkAssigning, setBulkAssigning] = useState(false);
+  const [lastCreatedTripBanner, setLastCreatedTripBanner] = useState(null);
+  const [singleAssignType, setSingleAssignType] = useState('driver'); // 'driver' | 'branch'
+  const [singleDriverId, setSingleDriverId] = useState('');
+  const [singleBranchId, setSingleBranchId] = useState('');
+  const [singleAssigning, setSingleAssigning] = useState(false);
   const [bulkStatus, setBulkStatus] = useState('');
   const [bulkNote, setBulkNote] = useState('');
   const [showBulkStatusModal, setShowBulkStatusModal] = useState(false);
   const [bulkInputTrackings, setBulkInputTrackings] = useState('');
+  const [manifestTripContext, setManifestTripContext] = useState(null);
 
   const handleBulkStatusUpdate = async () => {
     if (!bulkStatus || selectedForBulk.length === 0) return;
@@ -146,13 +174,115 @@ export default function ShipmentsTable() {
   };
 
   const handleBulkAssign = async () => {
-    if (!bulkDriverId || selectedForBulk.length === 0) return;
-    for (const tracking of selectedForBulk) {
-      await assignDriverToShipment(tracking, bulkDriverId);
+    if (selectedForBulk.length === 0 || bulkAssigning) return;
+
+    if (bulkAssignType === 'driver') {
+      if (!bulkDriverId) {
+        alert(isAr ? 'يرجى اختيار المندوب أولاً' : 'Please select a driver first');
+        return;
+      }
+      const driverObj = drivers.find(d => String(d.id) === String(bulkDriverId));
+      if (!driverObj) return;
+      setBulkAssigning(true);
+      try {
+        const res = await bulkAssignAndCreateTrip({
+          trackingNumbers: [...selectedForBulk],
+          assignmentType: 'driver',
+          driver: driverObj,
+          notes: bulkNote.trim(),
+        });
+        setLastCreatedTripBanner({
+          ...res,
+          trackingNumbers: [...selectedForBulk],
+          assigneePhone: driverObj.phone || '',
+          assigneeCity: driverObj.zone || '',
+        });
+        setSelectedForBulk([]);
+        setBulkDriverId('');
+        setBulkNote('');
+      } catch (err) {
+        alert(err.message || (isAr ? 'تعذر تنفيذ الإسناد وإنشاء الرحلة' : 'Bulk assignment failed'));
+      } finally {
+        setBulkAssigning(false);
+      }
+    } else {
+      if (activeBranches.length === 0) {
+        alert(isAr ? 'لا توجد فروع مسجلة حالياً. يرجى إضافة فرع أولاً من قسم "إدارة الفروع".' : 'No branches registered yet. Add a branch from Branches Management first.');
+        return;
+      }
+      if (!bulkBranchId) {
+        alert(isAr ? 'يرجى اختيار الفرع أولاً' : 'Please select a branch first');
+        return;
+      }
+      const branchObj = activeBranches.find(b => String(b.id) === String(bulkBranchId));
+      if (!branchObj) return;
+      setBulkAssigning(true);
+      try {
+        const res = await bulkAssignAndCreateTrip({
+          trackingNumbers: [...selectedForBulk],
+          assignmentType: 'branch',
+          branch: branchObj,
+          notes: bulkNote.trim(),
+        });
+        setLastCreatedTripBanner({
+          ...res,
+          trackingNumbers: [...selectedForBulk],
+          assigneePhone: branchObj.phone || '',
+          assigneeCity: branchObj.city || '',
+        });
+        setSelectedForBulk([]);
+        setBulkBranchId('');
+        setBulkNote('');
+      } catch (err) {
+        alert(err.message || (isAr ? 'تعذر تنفيذ الإسناد للفرع وإنشاء الرحلة' : 'Branch bulk assignment failed'));
+      } finally {
+        setBulkAssigning(false);
+      }
     }
-    alert(isAr ? `تم إسناد ${selectedForBulk.length} شحنة إلى المندوب بنجاح!` : `Assigned ${selectedForBulk.length} shipments to driver!`);
-    setSelectedForBulk([]);
-    setBulkDriverId('');
+  };
+
+  const handleSingleAssign = async () => {
+    if (!selectedShipment || singleAssigning) return;
+    setSingleAssigning(true);
+    try {
+      if (singleAssignType === 'driver') {
+        if (!singleDriverId) {
+          alert(isAr ? 'يرجى اختيار المندوب' : 'Please select a driver');
+          return;
+        }
+        await assignDriverToShipment(selectedShipment.trackingNumber, singleDriverId);
+        setSingleDriverId('');
+      } else {
+        if (activeBranches.length === 0) {
+          alert(isAr ? 'لا توجد فروع مسجلة حالياً. يرجى إضافة فرع أولاً من قسم "إدارة الفروع".' : 'No branches available yet.');
+          return;
+        }
+        if (!singleBranchId) {
+          alert(isAr ? 'يرجى اختيار الفرع' : 'Please select a branch');
+          return;
+        }
+        const branchObj = activeBranches.find(b => String(b.id) === String(singleBranchId));
+        if (!branchObj) return;
+        await assignBranchToShipment({
+          trackingNumber: selectedShipment.trackingNumber,
+          branch: branchObj,
+        });
+        setSingleBranchId('');
+      }
+    } catch (err) {
+      alert(err.message || (isAr ? 'تعذر إتمام الإسناد' : 'Assignment failed'));
+    } finally {
+      setSingleAssigning(false);
+    }
+  };
+
+  const handlePrintTripManifestFromBanner = (banner) => {
+    setManifestTripContext(banner);
+    setSelectedForBulk(banner.trackingNumbers || []);
+    setPrintType('manifest');
+    setTimeout(() => {
+      window.print();
+    }, 150);
   };
 
   const [bulkSelectedStatus, setBulkSelectedStatus] = useState('In Warehouse');
@@ -447,44 +577,177 @@ export default function ShipmentsTable() {
         </div>
       </div>
 
-      {/* Bulk Actions Bar */}
-      {selectedForBulk.length > 0 && (
-        <div className="glass-card flex items-center justify-between" style={{ padding: '12px 20px', background: 'rgba(20, 184, 166, 0.1)', border: '1px solid rgba(20, 184, 166, 0.3)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontWeight: 'bold', color: 'var(--text-primary)' }}>
-              {isAr ? `تم تحديد ${selectedForBulk.length} شحنة` : `${selectedForBulk.length} shipments selected`}
-            </span>
-            <button onClick={handlePrintManifest} className="text-xs px-3 py-1.5 rounded-lg border font-semibold cursor-pointer" style={{ backgroundColor: '#6366F1', borderColor: 'transparent', color: '#FFF' }}>
-              {isAr ? <span style={{display: 'flex', gap: '4px', alignItems: 'center'}}><svg width='16' height='16' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round' viewBox='0 0 24 24'><polyline points='6 9 6 2 18 2 18 9'/><path d='M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2'/><rect x='6' y='14' width='12' height='8'/></svg> طباعة المانيفست</span> : <span style={{display: 'flex', gap: '4px', alignItems: 'center'}}><svg width='16' height='16' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round' viewBox='0 0 24 24'><polyline points='6 9 6 2 18 2 18 9'/><path d='M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2'/><rect x='6' y='14' width='12' height='8'/></svg> Print Manifest</span>}
+      {/* Auto-Created Trip Confirmation Banner */}
+      {lastCreatedTripBanner && (
+        <div
+          className="glass-card"
+          style={{
+            padding: '16px 22px',
+            borderRadius: '16px',
+            background: 'linear-gradient(135deg, rgba(16,185,129,0.16), rgba(99,102,241,0.10))',
+            border: '1px solid rgba(16,185,129,0.38)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 900, fontSize: '14.5px', color: 'var(--text-primary)' }}>
+              {isAr
+                ? `تم إنشاء رحلة رقم #${lastCreatedTripBanner.tripNumber} وإسناد ${lastCreatedTripBanner.assignedCount} شحنة إلى ${lastCreatedTripBanner.assignmentType === 'branch' ? 'الفرع' : 'المندوب'}: ${lastCreatedTripBanner.assigneeName}`
+                : `Created Trip #${lastCreatedTripBanner.tripNumber} (${lastCreatedTripBanner.assignedCount} shipments)`}
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '3px' }}>
+              {isAr
+                ? `حالة الشحنات المحدثة: ${statusLabel(lastCreatedTripBanner.status)} — ظاهرة الآن في قسم الرحلات.`
+                : `Updated status: ${lastCreatedTripBanner.status}`}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              onClick={() => handlePrintTripManifestFromBanner(lastCreatedTripBanner)}
+              className="glass-button"
+              style={{ padding: '9px 16px', fontSize: '12.5px' }}
+            >
+              <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              {isAr ? 'طباعة مونيفيست الرحلة (A4)' : 'Print Trip Manifest (A4)'}
+            </button>
+            {onNavigate && (
+              <button
+                onClick={() => onNavigate(13)}
+                className="pro-btn-secondary"
+                style={{ padding: '9px 14px', fontSize: '12.5px' }}
+              >
+                {isAr ? 'عرض في قسم الرحلات' : 'View in Trips'}
+              </button>
+            )}
+            <button
+              onClick={() => setLastCreatedTripBanner(null)}
+              className="pro-btn-secondary"
+              style={{ padding: '9px 11px' }}
+              aria-label="إغلاق التنبيه"
+            >
+              <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {/* Bulk Status Update */}
-            <select className="glass-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={bulkStatus} onChange={e => setBulkStatus(e.target.value)}>
-              <option value="">{isAr ? 'تغيير الحالة...' : 'Change status...'}</option>
-              {customStatusesList.map(st => (
-                <option key={st.key} value={st.key}>{isAr ? st.ar : st.en}</option>
-              ))}
-            </select>
-            <input
-              type="text"
-              className="glass-input"
-              style={{ width: 200, padding: '6px 10px', fontSize: 12 }}
-              placeholder={isAr ? 'ملاحظة التحديث (اختياري)...' : 'Update note (optional)...'}
-              value={bulkNote}
-              onChange={e => setBulkNote(e.target.value)}
-            />
-            <button onClick={handleBulkStatusUpdate} className="text-xs px-3 py-1.5 rounded-lg border font-semibold cursor-pointer" style={{ backgroundColor: '#10B981', borderColor: 'transparent', color: '#FFF' }}>
-              {isAr ? 'تحديث الحالة' : 'Update Status'}
-            </button>
+        </div>
+      )}
 
-            {/* Bulk Driver Assign */}
-            <select className="glass-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={bulkDriverId} onChange={e => setBulkDriverId(e.target.value)}>
-              <option value="">{isAr ? 'اختر مندوباً...' : 'Select driver...'}</option>
-              {drivers.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-            <button onClick={handleBulkAssign} className="text-xs px-3 py-1.5 rounded-lg border font-semibold cursor-pointer" style={{ backgroundColor: 'var(--primary-color)', borderColor: 'transparent', color: '#FFF' }}>
-              {isAr ? 'إسناد للمندوب' : 'Assign Driver'}
+      {/* Bulk Actions Bar */}
+      {selectedForBulk.length > 0 && (
+        <div className="glass-card" style={{ padding: '14px 20px', background: 'rgba(20, 184, 166, 0.08)', border: '1px solid rgba(20, 184, 166, 0.3)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontWeight: 'bold', color: 'var(--text-primary)' }}>
+                {isAr ? `تم تحديد ${selectedForBulk.length} شحنة` : `${selectedForBulk.length} shipments selected`}
+              </span>
+              <button onClick={() => { setManifestTripContext(null); handlePrintManifest(); }} className="text-xs px-3 py-1.5 rounded-lg border font-semibold cursor-pointer" style={{ backgroundColor: '#6366F1', borderColor: 'transparent', color: '#FFF' }}>
+                {isAr ? <span style={{display: 'flex', gap: '4px', alignItems: 'center'}}><svg width='16' height='16' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round' viewBox='0 0 24 24'><polyline points='6 9 6 2 18 2 18 9'/><path d='M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2'/><rect x='6' y='14' width='12' height='8'/></svg> طباعة المانيفست</span> : <span style={{display: 'flex', gap: '4px', alignItems: 'center'}}><svg width='16' height='16' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round' viewBox='0 0 24 24'><polyline points='6 9 6 2 18 2 18 9'/><path d='M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2'/><rect x='6' y='14' width='12' height='8'/></svg> Print Manifest</span>}
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {/* Bulk Status Update */}
+              <select className="glass-input" style={{ width: 145, padding: '6px 10px', fontSize: 12 }} value={bulkStatus} onChange={e => setBulkStatus(e.target.value)}>
+                <option value="">{isAr ? 'تغيير الحالة...' : 'Change status...'}</option>
+                {customStatusesList.map(st => (
+                  <option key={st.key} value={st.key}>{isAr ? st.ar : st.en}</option>
+                ))}
+              </select>
+              <input
+                type="text"
+                className="glass-input"
+                style={{ width: 190, padding: '6px 10px', fontSize: 12 }}
+                placeholder={isAr ? 'ملاحظة (اختياري)...' : 'Note (optional)...'}
+                value={bulkNote}
+                onChange={e => setBulkNote(e.target.value)}
+              />
+              <button onClick={handleBulkStatusUpdate} className="text-xs px-3 py-1.5 rounded-lg border font-semibold cursor-pointer" style={{ backgroundColor: '#10B981', borderColor: 'transparent', color: '#FFF' }}>
+                {isAr ? 'تحديث الحالة' : 'Update Status'}
+              </button>
+            </div>
+          </div>
+
+          {/* Bulk Assign + Auto-Create Trip Row */}
+          <div style={{ paddingTop: '10px', borderTop: '1px solid rgba(20,184,166,0.22)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', borderRadius: '10px', padding: '3px', background: 'rgba(128,128,128,0.12)', border: '1px solid var(--glass-border)' }}>
+              <button
+                type="button"
+                onClick={() => setBulkAssignType('driver')}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  background: bulkAssignType === 'driver' ? '#10B981' : 'transparent',
+                  color: bulkAssignType === 'driver' ? '#fff' : 'var(--text-secondary)',
+                }}
+              >
+                {isAr ? 'إسناد لمندوب' : 'To Driver'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkAssignType('branch')}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  background: bulkAssignType === 'branch' ? '#6366F1' : 'transparent',
+                  color: bulkAssignType === 'branch' ? '#fff' : 'var(--text-secondary)',
+                }}
+              >
+                {isAr ? 'إسناد لفرع' : 'To Branch'}
+              </button>
+            </div>
+
+            {bulkAssignType === 'driver' ? (
+              <select className="glass-input" style={{ width: 190, padding: '6px 10px', fontSize: 12 }} value={bulkDriverId} onChange={e => setBulkDriverId(e.target.value)}>
+                <option value="">{isAr ? 'اختر مندوباً...' : 'Select driver...'}</option>
+                {drivers.map(d => <option key={d.id} value={d.id}>{d.name}{d.zone ? ` (${d.zone})` : ''}</option>)}
+              </select>
+            ) : activeBranches.length === 0 ? (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '6px 12px', borderRadius: '10px', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', color: '#F59E0B', fontSize: '12px', fontWeight: 700 }}>
+                <span>{isAr ? 'لا توجد فروع مسجلة بعد — يرجى إضافة فرع من قسم "إدارة الفروع" أولاً.' : 'No branches registered yet — add a branch from Branches Management first.'}</span>
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(11)}
+                    style={{ padding: '3px 10px', borderRadius: '7px', border: 'none', background: '#F59E0B', color: '#fff', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    {isAr ? 'إدارة الفروع' : 'Branches'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <select className="glass-input" style={{ width: 190, padding: '6px 10px', fontSize: 12 }} value={bulkBranchId} onChange={e => setBulkBranchId(e.target.value)}>
+                <option value="">{isAr ? 'اختر فرعاً...' : 'Select branch...'}</option>
+                {activeBranches.map(b => <option key={b.id} value={b.id}>{b.name}{b.city ? ` (${b.city})` : ''}</option>)}
+              </select>
+            )}
+
+            <button
+              onClick={handleBulkAssign}
+              disabled={bulkAssigning || (bulkAssignType === 'branch' && activeBranches.length === 0)}
+              className="text-xs px-4 py-2 rounded-lg border font-bold cursor-pointer"
+              style={{
+                backgroundColor: bulkAssignType === 'branch' ? '#6366F1' : 'var(--primary-color)',
+                borderColor: 'transparent',
+                color: '#FFF',
+                opacity: bulkAssigning || (bulkAssignType === 'branch' && activeBranches.length === 0) ? 0.5 : 1,
+              }}
+            >
+              {bulkAssigning
+                ? (isAr ? 'جاري إنشاء الرحلة والإسناد...' : 'Creating Trip...')
+                : bulkAssignType === 'branch'
+                ? (isAr ? 'إسناد للفرع وإنشاء رحلة تلقائياً' : 'Assign to Branch & Create Trip')
+                : (isAr ? 'إسناد للمندوب وإنشاء رحلة تلقائياً' : 'Assign to Driver & Create Trip')}
             </button>
           </div>
         </div>
@@ -531,9 +794,24 @@ export default function ShipmentsTable() {
                 <td>{shipment.receiverCity}</td>
                 <td className="font-semibold">{shipment.price} د.ل</td>
                 <td>
-                  <span className={`badge badge-${shipment.status.toLowerCase().replace(/\s+/g, '')}`}>
-                    {statusLabel(shipment.status)}
-                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                    <span className={`badge badge-${shipment.status.toLowerCase().replace(/\s+/g, '')}`}>
+                      {statusLabel(shipment.status)}
+                    </span>
+                    {shipment.tripId && (() => {
+                      const tr = (coreTrips || []).find(t => t.id === shipment.tripId);
+                      return tr ? (
+                        <span style={{ fontSize: 10, fontWeight: 800, color: tr.assignmentType === 'branch' ? '#818CF8' : '#10B981' }}>
+                          {isAr ? `رحلة #${tr.tripNumber}` : `Trip #${tr.tripNumber}`}
+                        </span>
+                      ) : null;
+                    })()}
+                    {shipment.assignedBranchName && (
+                      <span style={{ fontSize: 10, fontWeight: 700, color: '#818CF8' }}>
+                        {shipment.assignedBranchName}
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -1129,6 +1407,109 @@ export default function ShipmentsTable() {
             {/* BODY */}
             <div style={{ padding: '22px 26px', display: 'flex', flexDirection: 'column', gap: 18 }}>
 
+              {/* INDIVIDUAL ASSIGNMENT PANEL (DRIVER OR BRANCH) */}
+              <div style={{
+                background: 'rgba(99,102,241,0.06)',
+                border: '1px solid rgba(99,102,241,0.22)',
+                borderRadius: 14,
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-primary)' }}>
+                    {isAr ? 'إسناد الشحنة (إلى مندوب أو فرع)' : 'Assign Shipment (Driver or Branch)'}
+                  </span>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
+                    {selectedShipment.assignedDriver && (
+                      <span style={{ color: '#10B981', fontWeight: 700 }}>
+                        {isAr ? 'المندوب الحالي:' : 'Driver:'} {drivers.find(d => d.id === selectedShipment.assignedDriver)?.name || selectedShipment.assignedDriver}
+                      </span>
+                    )}
+                    {selectedShipment.assignedBranchName && (
+                      <span style={{ color: '#818CF8', fontWeight: 700 }}>
+                        {isAr ? 'الفرع الحالي:' : 'Branch:'} {selectedShipment.assignedBranchName}
+                      </span>
+                    )}
+                    {selectedShipment.tripId && (() => {
+                      const tr = (coreTrips || []).find(t => t.id === selectedShipment.tripId);
+                      return tr ? (
+                        <span style={{ color: '#22D3EE', fontWeight: 800 }}>
+                          {isAr ? `رحلة #${tr.tripNumber}` : `Trip #${tr.tripNumber}`}
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'inline-flex', borderRadius: 9, padding: 3, background: 'rgba(128,128,128,0.12)' }}>
+                    <button
+                      type="button"
+                      onClick={() => setSingleAssignType('driver')}
+                      style={{
+                        padding: '5px 12px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 800,
+                        background: singleAssignType === 'driver' ? '#10B981' : 'transparent',
+                        color: singleAssignType === 'driver' ? '#fff' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {isAr ? 'مندوب' : 'Driver'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSingleAssignType('branch')}
+                      style={{
+                        padding: '5px 12px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 800,
+                        background: singleAssignType === 'branch' ? '#6366F1' : 'transparent',
+                        color: singleAssignType === 'branch' ? '#fff' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {isAr ? 'فرع' : 'Branch'}
+                    </button>
+                  </div>
+
+                  {singleAssignType === 'driver' ? (
+                    <select className="glass-input" style={{ flex: 1, minWidth: 180, padding: '7px 10px', fontSize: 12.5 }} value={singleDriverId} onChange={e => setSingleDriverId(e.target.value)}>
+                      <option value="">{isAr ? '-- اختر مندوباً --' : '-- Select driver --'}</option>
+                      {drivers.map(d => <option key={d.id} value={d.id}>{d.name}{d.zone ? ` (${d.zone})` : ''}</option>)}
+                    </select>
+                  ) : activeBranches.length === 0 ? (
+                    <div style={{ flex: 1, minWidth: 220, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 12px', borderRadius: 9, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', color: '#F59E0B', fontSize: 12, fontWeight: 700 }}>
+                      <span>{isAr ? 'لا توجد فروع مسجلة بعد — أضف فرعاً من قسم "إدارة الفروع".' : 'No branches registered yet.'}</span>
+                      {onNavigate && (
+                        <button
+                          type="button"
+                          onClick={() => { setSelectedShipment(null); onNavigate(11); }}
+                          style={{ padding: '4px 10px', borderRadius: 6, border: 'none', background: '#F59E0B', color: '#fff', fontSize: 11, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                        >
+                          {isAr ? 'إدارة الفروع' : 'Branches'}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <select className="glass-input" style={{ flex: 1, minWidth: 180, padding: '7px 10px', fontSize: 12.5 }} value={singleBranchId} onChange={e => setSingleBranchId(e.target.value)}>
+                      <option value="">{isAr ? '-- اختر فرعاً --' : '-- Select branch --'}</option>
+                      {activeBranches.map(b => <option key={b.id} value={b.id}>{b.name}{b.city ? ` (${b.city})` : ''}</option>)}
+                    </select>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleSingleAssign}
+                    disabled={singleAssigning || (singleAssignType === 'branch' && activeBranches.length === 0)}
+                    className="glass-button"
+                    style={{
+                      padding: '8px 16px', fontSize: 12,
+                      background: singleAssignType === 'branch' ? '#6366F1' : 'var(--primary-color)',
+                      opacity: singleAssigning || (singleAssignType === 'branch' && activeBranches.length === 0) ? 0.5 : 1,
+                    }}
+                  >
+                    {singleAssigning ? (isAr ? 'جاري الإسناد...' : 'Assigning...') : (isAr ? 'تأكيد الإسناد' : 'Assign')}
+                  </button>
+                </div>
+              </div>
+
               {/* ROW 1: Merchant + Recipient */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
                 <InfoCard
@@ -1461,12 +1842,21 @@ export default function ShipmentsTable() {
                 </div>
               </div>
               <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '24px', fontWeight: '900', marginBottom: '6px', color: '#000' }}>كشف المينفيست</div>
+                <div style={{ fontSize: '24px', fontWeight: '900', marginBottom: '6px', color: '#000' }}>
+                  {manifestTripContext ? `كشف المينفيست — رحلة رقم #${manifestTripContext.tripNumber}` : 'كشف المينفيست'}
+                </div>
                 <div style={{ fontSize: '14px', color: '#333' }}>
                   التاريخ: <strong style={{ fontSize: '16px', color: '#000' }}>{new Date().toLocaleDateString('en-GB')}</strong>
                 </div>
                 <div style={{ fontSize: '14px', marginTop: '3px', color: '#333' }}>
-                  المندوب: <strong>{bulkDriverId ? drivers.find(d => d.id === bulkDriverId)?.name : '_________________'}</strong>
+                  {manifestTripContext
+                    ? `${manifestTripContext.assignmentType === 'branch' ? 'الفرع' : 'المندوب'}: `
+                    : 'المندوب: '}
+                  <strong>
+                    {manifestTripContext
+                      ? manifestTripContext.assigneeName
+                      : (bulkDriverId ? drivers.find(d => d.id === bulkDriverId)?.name : '_________________')}
+                  </strong>
                 </div>
               </div>
             </div>

@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import * as db from '@/services/mockData';
 import * as partnerDb from '@/services/partnerService';
+import * as tripsDb from '@/services/tripsService';
 import { supabase } from '@/services/supabaseClient';
 
 const AppContext = createContext();
@@ -161,6 +162,7 @@ export function AppProvider({ children }) {
 
   const [safes, setSafes] = useState([]);
   const [safeTransactions, setSafeTransactions] = useState([]);
+  const [coreTrips, setCoreTrips] = useState([]);
   const [partnersBundle, setPartnersBundle] = useState({
     partners: [],
     trips: [],
@@ -187,7 +189,8 @@ export function AppProvider({ children }) {
         employeesData,
         safesData,
         safeTxsData,
-        partnersData
+        partnersData,
+        coreTripsData
       ] = await Promise.all([
         db.getBranches(),
         db.getShipments(),
@@ -202,7 +205,8 @@ export function AppProvider({ children }) {
         db.getEmployees(),
         db.getSafes(),
         db.getSafeTransactions(),
-        partnerDb.getPartnersBundle(true)
+        partnerDb.getPartnersBundle(true),
+        tripsDb.getCoreTrips()
       ]);
 
       setBranches(branchesData);
@@ -219,6 +223,7 @@ export function AppProvider({ children }) {
       setSafes(safesData);
       setSafeTransactions(safeTxsData);
       if (partnersData) setPartnersBundle(partnersData);
+      if (Array.isArray(coreTripsData)) setCoreTrips(coreTripsData);
     } catch (e) {
       console.error('Error refreshing data from Supabase:', e);
     } finally {
@@ -235,11 +240,11 @@ export function AppProvider({ children }) {
       try {
         const [
           branchesData, shipmentsData, merchantsData, payoutsData, txLogData,
-          driversData, settlementsData, pricingData, ticketsData, statsData, safesData, safeTxsData, partnersData
+          driversData, settlementsData, pricingData, ticketsData, statsData, safesData, safeTxsData, partnersData, coreTripsData
         ] = await Promise.all([
           db.getBranches(), db.getShipments(), db.getUsers(), db.getPayoutRequests(), db.getTransactionLog(),
           db.getDrivers(), db.getDriverSettlements(), db.getCityPricing(), db.getTickets(), db.getDashboardStats(),
-          db.getSafes(), db.getSafeTransactions(), partnerDb.getPartnersBundle(false)
+          db.getSafes(), db.getSafeTransactions(), partnerDb.getPartnersBundle(false), tripsDb.getCoreTrips()
         ]);
         setBranches(branchesData);
         setShipmentsList(shipmentsData);
@@ -254,6 +259,7 @@ export function AppProvider({ children }) {
         setSafes(safesData);
         setSafeTransactions(safeTxsData);
         if (partnersData) setPartnersBundle(partnersData);
+        if (Array.isArray(coreTripsData)) setCoreTrips(coreTripsData);
       } catch (e) {
         console.error('Error refreshing realtime data:', e);
       }
@@ -293,11 +299,11 @@ export function AppProvider({ children }) {
       const [
         branchesData, shipmentsData, merchantsData, payoutsData, txLogData,
         driversData, settlementsData, pricingData, ticketsData, statsData, employeesData,
-        safesData, safeTxsData, partnersData
+        safesData, safeTxsData, partnersData, coreTripsData
       ] = await Promise.all([
         db.getBranches(), db.getShipments(), db.getUsers(), db.getPayoutRequests(), db.getTransactionLog(),
         db.getDrivers(), db.getDriverSettlements(), db.getCityPricing(), db.getTickets(), db.getDashboardStats(), db.getEmployees(),
-        db.getSafes(), db.getSafeTransactions(), partnerDb.getPartnersBundle(true)
+        db.getSafes(), db.getSafeTransactions(), partnerDb.getPartnersBundle(true), tripsDb.getCoreTrips()
       ]);
       setBranches(branchesData);
       setShipmentsList(shipmentsData);
@@ -313,6 +319,7 @@ export function AppProvider({ children }) {
       setSafes(safesData);
       setSafeTransactions(safeTxsData);
       if (partnersData) setPartnersBundle(partnersData);
+      if (Array.isArray(coreTripsData)) setCoreTrips(coreTripsData);
       return actionResult;
     } catch (e) {
       console.error('Error executing action:', e);
@@ -385,6 +392,7 @@ export function AppProvider({ children }) {
   const scopedSafeTransactions = safeTransactions.filter(tx => scopedSafeIds.has(tx.safeId));
   const scopedEmployees = employees.filter(e => matchesActiveBranch(e.branchId));
   const scopedTickets = tickets.filter(t => matchesActiveBranch(t.branchId));
+  const scopedCoreTrips = coreTrips.filter(t => matchesActiveBranch(t.sourceBranchId) || (effectiveBranchId !== 'MAIN' && t.branchId === effectiveBranchId));
 
   // Scoped Cooperating Entities (Standalone Module, Branch-Aware)
   const scopedCoopPartners = (partnersBundle.partners || []).filter(p => matchesActiveBranch(p.branchId));
@@ -511,6 +519,15 @@ export function AppProvider({ children }) {
       deleteShipment: wrapAction(db.deleteShipment),
       updateShipmentStatus: wrapAction(db.updateShipmentStatus),
       assignDriverToShipment: wrapAction(db.assignDriverToShipment),
+      assignBranchToShipment: wrapAction(tripsDb.assignBranchToShipment),
+      coreTrips: scopedCoreTrips,
+      allCoreTrips: coreTrips,
+      bulkAssignAndCreateTrip: wrapAction((payload) => tripsDb.bulkAssignAndCreateTrip({
+        ...payload,
+        sourceBranchId: payload.sourceBranchId || effectiveBranchId,
+        actor: currentUser?.name || 'المدير العام'
+      })),
+      updateCoreTripStatus: wrapAction(tripsDb.updateCoreTripStatus),
       recordWaybillPrinted: wrapAction(db.recordWaybillPrinted),
       addMerchant: wrapAction((data) => db.addMerchant({
         ...data,

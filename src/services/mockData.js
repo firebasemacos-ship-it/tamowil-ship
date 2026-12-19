@@ -311,6 +311,9 @@ function mapShipmentFromDb(sh) {
     fragile: !!sh.fragile,
     homeDelivery: !!sh.home_delivery,
     assignedDriver: sh.assigned_driver_id,
+    assignedBranchId: sh.assigned_branch_id || null,
+    assignedBranchName: sh.assigned_branch_name || null,
+    tripId: sh.trip_id || null,
     merchantId: sh.merchant_id,
     createdAt: sh.created_at ? new Date(sh.created_at) : null,
     notes: sh.notes || '',
@@ -623,9 +626,20 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
 }
 
 export async function assignDriverToShipment(trackingNumber, driverId) {
+  const { data: existing } = await supabase
+    .from('shipments')
+    .select('status')
+    .eq('tracking_number', trackingNumber)
+    .maybeSingle();
+
+  const isDelivered = existing?.status === 'Delivered' || existing?.status === 'تم التسليم';
   const updateData = { assigned_driver_id: driverId };
   if (driverId) {
-    updateData.status = 'Out for Delivery';
+    updateData.assigned_branch_id = null;
+    updateData.assigned_branch_name = null;
+    if (!isDelivered) {
+      updateData.status = 'Out for Delivery';
+    }
   }
 
   const { error } = await supabase
@@ -640,7 +654,7 @@ export async function assignDriverToShipment(trackingNumber, driverId) {
     const driverPhone = drv?.phone || '';
     await supabase.from('shipment_history').insert({
       shipment_tracking: trackingNumber,
-      status: 'Out for Delivery',
+      status: isDelivered ? existing.status : 'Out for Delivery',
       location: 'الفرع / المحطة',
       details_ar: driverPhone ? `تم تسليم الشحنة للمندوب ${driverName} (رقم الهاتف: ${driverPhone})` : `تم تسليم الشحنة للمندوب ${driverName}`,
       details_en: `Handed to driver ${driverName} (${driverPhone})`
