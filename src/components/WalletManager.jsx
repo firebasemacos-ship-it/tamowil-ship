@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import AnimatedCounter from './AnimatedCounter';
+import { PrintPortal, PrintHeader } from './PrintPortal';
 
 // ── SVG Icons ──────────────────────────────────────────────────────────────────
 const Svg = ({ children, size = 18, ...p }) => (
@@ -240,8 +241,8 @@ export default function WalletManager() {
         <div style={{
           position: 'fixed', top: '24px', left: '50%', transform: 'translateX(-50%)', zIndex: 99999,
           padding: '14px 28px', borderRadius: '16px', fontWeight: 800, fontSize: '14px',
-          background: toastMsg.type === 'error' ? 'rgba(239,68,68,0.95)' : (toastMsg.type === 'pending' ? 'rgba(251,191,36,0.95)' : 'rgba(16,185,129,0.95)'),
-          color: '#fff', boxShadow: '0 10px 30px rgba(0,0,0,0.35)', backdropFilter: 'blur(12px)',
+          background: toastMsg.type === 'error' ? '#DC2626' : (toastMsg.type === 'pending' ? '#D97706' : '#059669'),
+          color: '#fff', boxShadow: '0 10px 28px rgba(0,0,0,0.28)',
           display: 'flex', alignItems: 'center', gap: '10px'
         }}>
           {toastMsg.type === 'error' ? Icon.x : (toastMsg.type === 'pending' ? Icon.clock : Icon.check)}
@@ -919,26 +920,21 @@ export default function WalletManager() {
       )}
 
       {/* ══════════════ 9. PRINTABLE REPORTS (A4) ══════════════ */}
-      <div className="printable-area hide-on-screen" dir="rtl">
-        <div className="print-header">
-          <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-            <img src="/logo-color.png" alt="Tamowil Delivery" style={{ height: '60px' }} />
-          </div>
-          <p className="print-subtitle">
-            {printMode === 'payouts' ? 'كشف طلبات سحب الأرصدة' : 'كشف حساب محفظة التاجر'}
-          </p>
-        </div>
-
-        <div className="print-meta-info">
-          <div>
-            {printMode === 'wallet' && selectedMerchant ? (
-              <>العميل (التاجر): {selectedMerchant.storeName}</>
-            ) : (
-              <>كشف عام لطلبات السحب</>
-            )}
-          </div>
-          <div>التاريخ: {new Date().toLocaleDateString('en-GB')} {new Date().toLocaleTimeString()}</div>
-        </div>
+      <PrintPortal pageSize="A4">
+        <div className="cp-print-a4">
+          <PrintHeader
+            subtitle="الإدارة المالية والمحافظ"
+            title={printMode === 'payouts' ? 'كشف طلبات سحب الأرصدة' : 'كشف حساب محفظة التاجر'}
+            referenceLabel={printMode === 'wallet' && selectedMerchant ? 'معرّف التاجر' : undefined}
+            referenceValue={printMode === 'wallet' && selectedMerchant ? selectedMerchant.id : undefined}
+            extraMeta={
+              printMode === 'wallet' && selectedMerchant ? (
+                <>التاجر: <strong>{selectedMerchant.storeName}</strong></>
+              ) : (
+                <>النطاق: <strong>كشف عام لطلبات السحب</strong></>
+              )
+            }
+          />
 
         {printMode === 'payouts' && (
           <table className="print-table">
@@ -1022,7 +1018,8 @@ export default function WalletManager() {
         <div className="print-footer-note">
           شكراً لتعاملكم مع شركة تمويل للتوصيل السريع - نظام إدارة العمليات الذكي
         </div>
-      </div>
+        </div>
+      </PrintPortal>
 
     </div>
   );

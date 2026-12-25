@@ -29,11 +29,8 @@ export default function Login() {
 
   return (
     <div className="pro-login-page" dir="rtl">
-      {/* Subtle Ambient Background Grid & Glow Orbs */}
+      {/* Subtle Enterprise Background Grid */}
       <div className="pro-login-ambient" aria-hidden="true">
-        <div className="pro-orb pro-orb-1" />
-        <div className="pro-orb pro-orb-2" />
-        <div className="pro-orb pro-orb-3" />
         <div className="pro-grid-pattern" />
       </div>
 
@@ -303,38 +300,6 @@ export default function Login() {
           overflow: hidden;
         }
 
-        .pro-orb {
-          position: absolute;
-          border-radius: 50%;
-          filter: blur(95px);
-          opacity: 0.35;
-        }
-
-        .pro-orb-1 {
-          width: 520px;
-          height: 520px;
-          background: #10B981;
-          top: -180px;
-          right: -120px;
-        }
-
-        .pro-orb-2 {
-          width: 560px;
-          height: 560px;
-          background: #6366F1;
-          bottom: -220px;
-          left: -140px;
-        }
-
-        .pro-orb-3 {
-          width: 360px;
-          height: 360px;
-          background: #06B6D4;
-          top: 40%;
-          left: 35%;
-          opacity: 0.18;
-        }
-
         .pro-grid-pattern {
           position: absolute;
           inset: 0;
@@ -352,14 +317,11 @@ export default function Login() {
           min-height: 600px;
           display: grid;
           grid-template-columns: 1.08fr 0.92fr;
-          border-radius: 28px;
+          border-radius: 20px;
           overflow: hidden;
           background: var(--card-bg);
-          backdrop-filter: blur(28px) saturate(180%);
-          -webkit-backdrop-filter: blur(28px) saturate(180%);
           border: 1px solid var(--glass-border);
-          border-top: 1px solid var(--glass-top-highlight);
-          box-shadow: 0 28px 80px rgba(0, 0, 0, 0.38);
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
         }
 
         /* ── Right Showcase Panel ── */
@@ -368,7 +330,7 @@ export default function Login() {
           display: flex;
           flex-direction: column;
           justify-content: space-between;
-          background: linear-gradient(155deg, rgba(16, 185, 129, 0.09) 0%, rgba(99, 102, 241, 0.07) 55%, rgba(15, 23, 42, 0.25) 100%);
+          background: var(--bg-gradient-2);
           border-left: 1px solid var(--glass-border);
           position: relative;
         }
@@ -612,8 +574,8 @@ export default function Login() {
           width: 100%;
           height: 50px;
           padding: 10px 46px 10px 16px;
-          border-radius: 14px;
-          background: rgba(128, 128, 128, 0.07);
+          border-radius: 10px;
+          background: var(--input-bg);
           border: 1px solid var(--glass-border);
           color: var(--text-primary);
           font-size: 14.5px;

@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect } from 'react';
 import { PARTNER_STATUS_META, ENTITY_TYPES } from '@/services/partnerService';
+import { PrintPortal, PrintHeader } from './PrintPortal';
 
 /**
  * Dedicated RTL Print Templates for Cooperating Entities:
@@ -14,17 +15,20 @@ export default function PartnerPrintTemplates({ printPayload }) {
 
   useEffect(() => {
     if (mode === 'waybill' && trackingCode && typeof window !== 'undefined' && window.JsBarcode) {
-      try {
-        window.JsBarcode('#partner-waybill-barcode', trackingCode, {
-          format: 'CODE128',
-          lineColor: '#000000',
-          width: 1.8,
-          height: 52,
-          displayValue: true,
-          fontSize: 13,
-          margin: 4,
-        });
-      } catch {}
+      const timer = setTimeout(() => {
+        try {
+          window.JsBarcode('#partner-waybill-barcode', trackingCode, {
+            format: 'CODE128',
+            lineColor: '#000000',
+            width: 1.8,
+            height: 52,
+            displayValue: true,
+            fontSize: 13,
+            margin: 4,
+          });
+        } catch {}
+      }, 60);
+      return () => clearTimeout(timer);
     }
   }, [mode, trackingCode]);
 
@@ -36,42 +40,25 @@ export default function PartnerPrintTemplates({ printPayload }) {
   const fmtDateTime = (d) => (d ? new Date(d).toLocaleString('ar-LY') : new Date().toLocaleString('ar-LY'));
 
   return (
-    <div className={`printable-area hide-on-screen ${isA5 ? 'print-sheet-a5' : 'print-sheet-a4'}`} dir="rtl">
-      {/* Dynamic @page rule enforcing strict A5 for individual waybill and A4 for manifests/invoices */}
-      <style>{`
-        @media print {
-          @page {
-            size: ${isA5 ? 'A5 portrait' : 'A4 portrait'} !important;
-            margin: ${isA5 ? '6mm' : '12mm'} !important;
-          }
-        }
-      `}</style>
-
+    <PrintPortal pageSize={isA5 ? 'A5' : 'A4'}>
       {/* ══════════════════════════════════════════════════════════════════
           1. TRIP MANIFEST (A4 PORTRAIT)
       ══════════════════════════════════════════════════════════════════ */}
       {mode === 'manifest' && printPayload.trip && (
         <div className="cp-print-a4">
-          <div className="cp-print-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <img src="/logo-color.png" alt="Tamowil Logo" style={{ height: '54px', objectFit: 'contain' }} />
-              <div>
-                <div style={{ fontSize: '20px', fontWeight: 900, color: '#0D7847' }}>تمويل للتوصيل السريع</div>
-                <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>قسم الجهات المتعاونة — سند ومونيفيست استلام رحلة</div>
-              </div>
-            </div>
-            <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: '19px', fontWeight: 900, color: '#0F172A' }}>
-                مونيفيست رحلة رقم #{printPayload.trip.tripNumber}
-              </div>
-              <div style={{ fontSize: '12px', color: '#334155', marginTop: '3px' }}>
-                تاريخ الإنشاء: <strong>{fmtDateTime(printPayload.trip.createdAt)}</strong>
-              </div>
-              <div style={{ fontSize: '12px', color: '#334155' }}>
-                حالة الرحلة: <strong>{PARTNER_STATUS_META[printPayload.trip.status]?.ar || printPayload.trip.status}</strong>
-              </div>
-            </div>
-          </div>
+          <PrintHeader
+            subtitle="قسم الجهات المتعاونة — سند ومونيفيست استلام رحلة"
+            title={`مونيفيست رحلة رقم #${printPayload.trip.tripNumber}`}
+            referenceLabel="رقم الرحلة"
+            referenceValue={`#${printPayload.trip.tripNumber}`}
+            dateTime={fmtDateTime(printPayload.trip.createdAt)}
+            extraMeta={
+              <>
+                حالة الرحلة:{' '}
+                <strong>{PARTNER_STATUS_META[printPayload.trip.status]?.ar || printPayload.trip.status}</strong>
+              </>
+            }
+          />
 
           {/* Partner & Handover Details */}
           <div className="cp-print-meta-grid">
@@ -169,32 +156,28 @@ export default function PartnerPrintTemplates({ printPayload }) {
       ══════════════════════════════════════════════════════════════════ */}
       {mode === 'statement' && (
         <div className="cp-print-a4">
-          <div className="cp-print-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <img src="/logo-color.png" alt="Tamowil Logo" style={{ height: '54px', objectFit: 'contain' }} />
-              <div>
-                <div style={{ fontSize: '20px', fontWeight: 900, color: '#0D7847' }}>تمويل للتوصيل السريع</div>
-                <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>
-                  {printPayload.settlement ? 'فاتورة وسند تسوية مالية — الجهات المتعاونة' : 'كشف حساب تفصيلي — الجهات المتعاونة'}
-                </div>
-              </div>
-            </div>
-            <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: '18px', fontWeight: 900, color: '#0F172A' }}>
-                {printPayload.settlement
-                  ? `سند تسوية رقم: ${printPayload.settlement.settlementCode}`
-                  : `كشف حساب: ${printPayload.partner?.name}`}
-              </div>
-              <div style={{ fontSize: '12px', color: '#334155', marginTop: '3px' }}>
-                التاريخ: <strong>{fmtDateTime(printPayload.settlement?.settledAt || new Date())}</strong>
-              </div>
-              {printPayload.periodLabel && (
-                <div style={{ fontSize: '12px', color: '#334155' }}>
+          <PrintHeader
+            subtitle={
+              printPayload.settlement
+                ? 'فاتورة وسند تسوية مالية — الجهات المتعاونة'
+                : 'كشف حساب تفصيلي — الجهات المتعاونة'
+            }
+            title={
+              printPayload.settlement
+                ? `سند تسوية مالية`
+                : `كشف حساب: ${printPayload.partner?.name}`
+            }
+            referenceLabel="رقم السند"
+            referenceValue={printPayload.settlement?.settlementCode || undefined}
+            dateTime={fmtDateTime(printPayload.settlement?.settledAt || new Date())}
+            extraMeta={
+              printPayload.periodLabel ? (
+                <>
                   النطاق: <strong>{printPayload.periodLabel}</strong>
-                </div>
-              )}
-            </div>
-          </div>
+                </>
+              ) : undefined
+            }
+          />
 
           <div className="cp-print-meta-grid">
             <div className="cp-print-meta-box">
@@ -295,8 +278,9 @@ export default function PartnerPrintTemplates({ printPayload }) {
           {printPayload.settlement && (
             <div style={{
               marginTop: '18px', padding: '14px 18px', borderRadius: '8px',
-              background: '#f0fdf4', border: '2px solid #0D7847',
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '15px', fontWeight: 900
+              background: '#FFFFFF', border: '2px solid #0D7847',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '15px', fontWeight: 900,
+              pageBreakInside: 'avoid', breakInside: 'avoid'
             }}>
               <span>صافي المبلغ المسلّم للجهة المتعاونة (خروج من الخزينة الرئيسية):</span>
               <span style={{ color: '#0D7847', fontSize: '18px' }} dir="ltr">{fmtMoney(printPayload.settlement.netPayableAmount)}</span>
@@ -326,23 +310,19 @@ export default function PartnerPrintTemplates({ printPayload }) {
       ══════════════════════════════════════════════════════════════════ */}
       {mode === 'waybill' && printPayload.shipment && (
         <div className="cp-waybill-a5">
-          <div className="cp-wb5-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <img src="/logo-color.png" alt="Logo" style={{ height: '38px', objectFit: 'contain' }} />
-              <div>
-                <div style={{ fontSize: '16px', fontWeight: 900, color: '#0D7847', lineHeight: 1.15 }}>تمويل للتوصيل السريع</div>
-                <div style={{ fontSize: '10px', color: '#475569', fontWeight: 700 }}>بوليصة شحنة — الجهات المتعاونة</div>
-              </div>
-            </div>
-            <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: '13px', fontWeight: 900, fontFamily: 'monospace' }} dir="ltr">
-                {printPayload.shipment.trackingCode}
-              </div>
-              <div style={{ fontSize: '10px', color: '#334155' }}>
-                رحلة رقم: <strong>#{printPayload.trip?.tripNumber || '-'}</strong> • {fmtDate(printPayload.shipment.createdAt)}
-              </div>
-            </div>
-          </div>
+          <PrintHeader
+            compact
+            subtitle="بوليصة شحنة — الجهات المتعاونة"
+            title="بوليصة شحن"
+            referenceLabel="كود الشحنة"
+            referenceValue={printPayload.shipment.trackingCode}
+            dateTime={fmtDate(printPayload.shipment.createdAt)}
+            extraMeta={
+              <>
+                رحلة رقم: <strong>#{printPayload.trip?.tripNumber || '-'}</strong>
+              </>
+            }
+          />
 
           {/* Partner + Receiver Grid */}
           <div className="cp-wb5-box">
@@ -397,6 +377,6 @@ export default function PartnerPrintTemplates({ printPayload }) {
           </div>
         </div>
       )}
-    </div>
+    </PrintPortal>
   );
 }

@@ -533,6 +533,8 @@ export function AppProvider({ children }) {
         ...data,
         branchId: data.branchId || effectiveBranchId
       })),
+      inspectMerchantRelations: db.inspectMerchantRelations,
+      deleteMerchant: wrapAction(db.deleteMerchant),
       toggleUserVerification: wrapAction(db.toggleUserVerification),
       approvePayoutRequest: wrapAction((id, safeId) => {
         const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);

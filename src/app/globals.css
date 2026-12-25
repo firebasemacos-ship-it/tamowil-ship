@@ -1,56 +1,62 @@
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
 @import "tailwindcss";
 
-/* ─── CSS Variables ──────────────────────────────────────────── */
+/* ─── CSS Variables (Solid Professional Enterprise Theme) ────── */
 :root {
   /* Light Theme */
-  --bg-gradient-1: #EEF2F6;
-  --bg-gradient-2: #DDE3EB;
-  --bg-gradient-3: #C7D2FE;
+  --bg-gradient-1: #F4F6F9;
+  --bg-gradient-2: #EDF1F5;
+  --bg-gradient-3: #E2E8F0;
 
-  --glass-bg: rgba(255, 255, 255, 0.45);
-  --glass-border: rgba(0, 0, 0, 0.07);
-  --glass-top-highlight: rgba(255, 255, 255, 0.7);
-  --glass-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+  --glass-bg: #FFFFFF;
+  --glass-border: #DCE3EC;
+  --glass-top-highlight: #DCE3EC;
+  --glass-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+
+  --input-bg: #FFFFFF;
+  --surface-hover: #F1F5F9;
 
   --text-primary: #0F172A;
   --text-secondary: #475569;
-  --text-tertiary: #94A3B8;
+  --text-tertiary: #64748B;
 
-  --card-bg: rgba(255, 255, 255, 0.55);
-  --card-border: rgba(0, 0, 0, 0.06);
+  --card-bg: #FFFFFF;
+  --card-border: #E2E8F0;
 
   --primary-color: #0D7847;
-  --primary-glow: rgba(13, 120, 71, 0.2);
+  --primary-glow: rgba(13, 120, 71, 0.16);
   --primary-color-raw: 13, 120, 71;
 
-  --accent-indigo: #6366F1;
-  --accent-blue: #3B82F6;
-  --accent-red: #EF4444;
-  --accent-green: #10B981;
-  --accent-orange: #F59E0B;
+  --accent-indigo: #4F46E5;
+  --accent-blue: #2563EB;
+  --accent-red: #DC2626;
+  --accent-green: #059669;
+  --accent-orange: #D97706;
 }
 
 [data-theme="dark"] {
-  /* Dark Theme */
-  --bg-gradient-1: #060B18;
+  /* Dark Theme (Crisp Matte Slate) */
+  --bg-gradient-1: #0B1120;
   --bg-gradient-2: #0F172A;
-  --bg-gradient-3: #1E1B4B;
+  --bg-gradient-3: #1E293B;
 
-  --glass-bg: rgba(255, 255, 255, 0.04);
-  --glass-border: rgba(255, 255, 255, 0.07);
-  --glass-top-highlight: rgba(255, 255, 255, 0.12);
-  --glass-shadow: 0 4px 32px rgba(0, 0, 0, 0.4);
+  --glass-bg: #111827;
+  --glass-border: #243044;
+  --glass-top-highlight: #243044;
+  --glass-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+
+  --input-bg: #0F172A;
+  --surface-hover: #1E293B;
 
   --text-primary: #F1F5F9;
   --text-secondary: #94A3B8;
-  --text-tertiary: #475569;
+  --text-tertiary: #64748B;
 
-  --card-bg: rgba(15, 23, 42, 0.5);
-  --card-border: rgba(255, 255, 255, 0.05);
+  --card-bg: #151E2E;
+  --card-border: #1F2A3D;
 
   --primary-color: #10B981;
-  --primary-glow: rgba(16, 185, 129, 0.25);
+  --primary-glow: rgba(16, 185, 129, 0.18);
   --primary-color-raw: 16, 185, 129;
 
   --accent-indigo: #818CF8;
@@ -76,6 +82,8 @@ html, body {
   width: 100%;
   height: 100%;
   overflow-x: hidden;
+  background-color: var(--bg-gradient-1);
+  color: var(--text-primary);
 }
 
 /* Font: always apply Cairo for Arabic direction on html tag */
@@ -86,78 +94,17 @@ html[dir="rtl"] {
   font-family: 'Cairo', sans-serif;
 }
 
-/* ─── Animated Liquid Mesh Background ───────────────────────── */
-.liquid-bg-container {
-  position: fixed;
-  inset: 0;
-  z-index: -2;
-  background: linear-gradient(135deg, var(--bg-gradient-1) 0%, var(--bg-gradient-2) 60%, var(--bg-gradient-3) 100%);
-  overflow: hidden;
-}
-
-.blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(90px);
-  opacity: 0.45;
-  animation: move-blobs 25s infinite alternate ease-in-out;
-}
-
-.blob-cyan {
-  width: 600px; height: 600px;
-  background: var(--primary-color);
-  top: -200px; right: -100px;
-  animation-duration: 20s;
-}
-
-.blob-purple {
-  width: 700px; height: 700px;
-  background: var(--accent-indigo);
-  bottom: -250px; left: -150px;
-  animation-duration: 28s;
-  animation-delay: -6s;
-}
-
-.blob-green {
-  width: 450px; height: 450px;
-  background: var(--accent-green);
-  top: 35%; left: -200px;
-  animation-duration: 22s;
-  animation-delay: -10s;
-}
-
-@keyframes move-blobs {
-  0%   { transform: translate(0, 0) scale(1); }
-  50%  { transform: translate(80px, 60px) scale(1.12); }
-  100% { transform: translate(-60px, -80px) scale(0.92); }
-}
-
-.blur-overlay {
-  position: fixed;
-  inset: 0;
-  backdrop-filter: blur(70px);
-  -webkit-backdrop-filter: blur(70px);
-  z-index: -1;
-  pointer-events: none;
-}
-
-/* ─── Glassmorphism Base Components ─────────────────────────── */
+/* ─── Solid Enterprise Surfaces (No Glassmorphism) ──────────── */
 .glass-panel {
   background: var(--glass-bg);
-  backdrop-filter: blur(32px) saturate(180%);
-  -webkit-backdrop-filter: blur(32px) saturate(180%);
   border: 1px solid var(--glass-border);
-  border-top: 1px solid var(--glass-top-highlight);
   box-shadow: var(--glass-shadow);
 }
 
 .glass-card {
   background: var(--card-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--card-border);
-  border-top: 1px solid var(--glass-top-highlight);
-  border-radius: 20px;
+  border-radius: 14px;
   padding: 22px;
   box-shadow: var(--glass-shadow);
 }
@@ -245,10 +192,10 @@ html[dir="rtl"] {
 /* ─── Form Controls ──────────────────────────────────────────── */
 .glass-input {
   width: 100%;
-  padding: 11px 15px;
-  background: rgba(128, 128, 128, 0.06);
+  padding: 10px 14px;
+  background: var(--input-bg);
   border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  border-radius: 10px;
   color: var(--text-primary);
   font-size: 13px;
   font-family: inherit;
@@ -258,7 +205,7 @@ html[dir="rtl"] {
 
 .glass-input:focus {
   border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px rgba(var(--primary-color-raw), 0.15);
+  box-shadow: 0 0 0 3px var(--primary-glow);
 }
 
 option {
@@ -433,8 +380,7 @@ option {
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.52);
-    backdrop-filter: blur(4px);
+    background: rgba(15, 23, 42, 0.62);
     z-index: 45;
   }
 
@@ -480,28 +426,17 @@ option {
   color: var(--accent-red);
 }
 
-/* ─── Modal System ───────────────────────────────────────────── */
+/* ─── Modal System (Solid Professional Dialogs) ─────────────── */
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(15, 23, 42, 0.64);
   z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
-  animation: fade-in 0.25s ease;
-}
-
-/* Background blur via pseudo-element so child blur still works */
-.modal-overlay::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  pointer-events: none;
-  z-index: 0;
+  animation: fade-in 0.2s ease;
 }
 
 .modal-content {
@@ -509,53 +444,24 @@ option {
   z-index: 1;
   width: 100%;
   max-width: 600px;
-  border-radius: 28px;
-  animation: modal-enter 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  /* Strong frosted glass on the modal itself */
-  backdrop-filter: blur(60px) saturate(220%) brightness(1.08);
-  -webkit-backdrop-filter: blur(60px) saturate(220%) brightness(1.08);
+  border-radius: 16px;
+  animation: modal-enter 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  background: var(--card-bg);
+  border: 1px solid var(--glass-border);
 }
 
 /* ── Dark Mode Modal ── */
 [data-theme="dark"] .modal-content.glass-panel {
-  background: linear-gradient(
-    145deg,
-    rgba(16, 185, 129, 0.08) 0%,
-    rgba(10, 18, 38, 0.80) 30%,
-    rgba(8, 14, 32, 0.85) 100%
-  ) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.28) !important;
-  box-shadow:
-    /* Outer glow */
-    0 0 0 1px rgba(16, 185, 129, 0.08),
-    /* Primary color glow */
-    0 0 60px rgba(16, 185, 129, 0.08),
-    /* Depth shadows */
-    0 32px 80px rgba(0, 0, 0, 0.70),
-    0 12px 32px rgba(0, 0, 0, 0.50),
-    /* Inner top shimmer */
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.3) !important;
+  background: #151E2E !important;
+  border: 1px solid #2A3850 !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55) !important;
 }
 
 /* ── Light Mode Modal ── */
 :root:not([data-theme="dark"]) .modal-content.glass-panel {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(240, 249, 255, 0.85) 50%,
-    rgba(236, 253, 245, 0.88) 100%
-  ) !important;
-  border: 1px solid rgba(255, 255, 255, 1) !important;
-  border-top: 1px solid rgba(255, 255, 255, 1) !important;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.05),
-    0 0 40px rgba(13, 120, 71, 0.07),
-    0 28px 72px rgba(0, 0, 0, 0.16),
-    0 8px 20px rgba(0, 0, 0, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.04) !important;
+  background: #FFFFFF !important;
+  border: 1px solid #DCE3EC !important;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16) !important;
 }
 
 @keyframes fade-in {
@@ -564,8 +470,8 @@ option {
 }
 
 @keyframes modal-enter {
-  from { opacity: 0; transform: scale(0.92) translateY(20px); filter: blur(4px); }
-  to   { opacity: 1; transform: scale(1) translateY(0);      filter: blur(0); }
+  from { opacity: 0; transform: scale(0.96) translateY(12px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 
@@ -590,72 +496,134 @@ option {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 15mm;
+    margin: 16mm 14mm 16mm 14mm;
   }
   :root, [data-theme="dark"] {
-    --text-primary: #000000 !important;
-    --text-secondary: #111111 !important;
-    --text-tertiary: #333333 !important;
-    --bg-gradient-1: #ffffff !important;
-    --bg-gradient-2: #ffffff !important;
-    --bg-gradient-3: #ffffff !important;
+    --text-primary: #0F172A !important;
+    --text-secondary: #1E293B !important;
+    --text-tertiary: #475569 !important;
+    --bg-gradient-1: #FFFFFF !important;
+    --bg-gradient-2: #FFFFFF !important;
+    --bg-gradient-3: #FFFFFF !important;
   }
-  body {
-    background: #fff !important;
-    color: #000 !important;
+  html, body {
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    background-image: none !important;
+    color: #0F172A !important;
+    margin: 0 !important;
+    padding: 0 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  body * {
+  /* Completely remove animated mesh blobs, blur overlays, chrome & modals */
+  .liquid-bg-container,
+  .blur-overlay,
+  .sidebar,
+  .mobile-topbar,
+  .sidebar-backdrop,
+  .modal-overlay {
+    display: none !important;
+  }
+  /* When a PrintPortal is active directly under <body>, hide everything else completely
+     so hidden app DOM height/scroll/overflow never clips headers or pushes pages. */
+  body:has(> .print-portal-root) > *:not(.print-portal-root),
+  body.has-print-portal > *:not(.print-portal-root) {
+    display: none !important;
+  }
+  .print-portal-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    background-image: none !important;
+    color: #0F172A !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    direction: rtl;
+  }
+  /* Fallback resets if any non-portal printable-area is ever rendered */
+  .dashboard-layout,
+  .main-content {
+    display: block !important;
+    position: static !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    transform: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: #FFFFFF !important;
+  }
+  body:not(.has-print-portal) * {
     visibility: hidden;
   }
-  .printable-area, .printable-area * {
-    visibility: visible;
+  .printable-area,
+  .printable-area * {
+    visibility: visible !important;
   }
   .printable-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    background-image: none !important;
+    color: #0F172A !important;
     direction: rtl;
-    padding-bottom: 20px;
+    margin: 0 !important;
+    padding: 0 !important;
   }
   .print-header {
     text-align: center;
     border-bottom: 2px solid #0D7847;
     padding-bottom: 12px;
-    margin-bottom: 20px;
+    margin-bottom: 18px;
+    background: #FFFFFF !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
   .print-logo-container {
     text-align: center;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
   .print-logo-container img {
-    height: 70px;
+    height: 60px;
     object-fit: contain;
   }
   .print-title {
-    font-size: 18px;
-    font-weight: 800;
+    display: block !important;
+    font-size: 19px;
+    font-weight: 900;
     color: #0D7847;
     margin-bottom: 4px;
-    display: none; /* Hide the text title since we use the logo now */
   }
   .print-subtitle {
-    font-size: 15px;
-    color: #444;
-    font-weight: 600;
+    font-size: 14px;
+    color: #334155;
+    font-weight: 700;
   }
   .print-meta-info {
     display: flex;
     justify-content: space-between;
-    margin-bottom: 20px;
-    font-size: 13px;
-    color: #333;
-    padding: 10px;
-    background-color: #f9fafa;
+    margin-bottom: 16px;
+    font-size: 12.5px;
+    color: #0F172A;
+    padding: 10px 12px;
+    background: #FFFFFF !important;
     border-radius: 6px;
-    border: 1px solid #eaeaea;
+    border: 1px solid #94A3B8;
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
   .print-meta-info span {
     font-weight: bold;
@@ -664,48 +632,93 @@ option {
   .print-table {
     width: 100%;
     border-collapse: collapse;
-    margin-top: 15px;
-    font-size: 13px;
+    margin-top: 12px;
+    font-size: 12.5px;
+    page-break-inside: auto;
+    break-inside: auto;
+    background: #FFFFFF !important;
+  }
+  .print-table thead {
+    display: table-header-group !important;
+  }
+  .print-table tfoot {
+    display: table-footer-group !important;
+  }
+  .print-table tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
   .print-table th, .print-table td {
-    border: 1px solid #d1d5db;
-    padding: 10px;
+    border: 1px solid #94A3B8;
+    padding: 8px 10px;
     text-align: right;
+    background: #FFFFFF !important;
+    color: #0F172A !important;
   }
   .print-table th {
-    background-color: #f3f4f6 !important;
-    color: #111;
-    font-weight: 700;
+    border-bottom: 2px solid #0F172A;
+    color: #0F172A !important;
+    font-weight: 900;
   }
   .print-table tr:nth-child(even) td {
-    background-color: #f9fafb !important;
+    background: #FFFFFF !important;
   }
   .print-footer-signatures {
-    margin-top: 50px;
+    margin-top: 38px;
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
     page-break-inside: avoid;
+    break-inside: avoid;
   }
   .print-signature-box {
     text-align: center;
     width: 28%;
   }
   .print-signature-line {
-    border-top: 1px dashed #666;
-    margin-top: 40px;
+    border-top: 1px dashed #475569;
+    margin-top: 36px;
     padding-top: 8px;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
-    color: #222;
+    color: #0F172A;
   }
   .print-footer-note {
     text-align: center;
-    margin-top: 40px;
-    font-size: 12px;
-    color: #777;
-    border-top: 1px solid #eaeaea;
-    padding-top: 10px;
+    margin-top: 28px;
+    font-size: 11px;
+    color: #475569;
+    border-top: 1px solid #CBD5E1;
+    padding-top: 8px;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .cp-print-header,
+  .print-unified-header,
+  .wb-header,
+  .cp-wb5-header,
+  .cp-print-meta-grid,
+  .cp-print-summary-strip,
+  .wb-footer,
+  .cp-wb5-footer {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  /* Pure white backgrounds across all print containers (zero gray/tinted washout or watermarks) */
+  .cp-print-a4,
+  .cp-print-meta-box,
+  .cp-print-summary-strip,
+  .wb-page,
+  .cp-waybill-a5,
+  .wb-section,
+  .wb-section-content,
+  .wb-product-item,
+  .cp-wb5-box,
+  .cp-wb5-box-body {
+    background: #FFFFFF !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
   }
 }
 
@@ -717,7 +730,7 @@ option {
 
 /* WAYBILL PRINT STYLES */
 @media print {
-    .wb-page { border: none !important; margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: auto !important; }
+    .wb-page { border: 1.5px solid #000 !important; margin: 0 auto !important; padding: 10px 12px !important; width: 100% !important; min-height: auto !important; }
 }
 
 .wb-page {
@@ -741,39 +754,40 @@ option {
 }
 .wb-title { font-size: 26px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
 .wb-tracking { text-align: left; font-size: 14px; }
-.wb-section { margin-top: 15px; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; }
-.wb-section-title { background: #000; color: #fff; padding: 8px; font-weight: 600; font-size: 14px; }
-.wb-section-content { padding: 10px; }
+.wb-section { margin-top: 15px; border: 1px solid #94A3B8; border-radius: 8px; overflow: hidden; background: #fff; }
+.wb-section-title { background: #fff; color: #000; border-bottom: 1.5px solid #000; padding: 7px 10px; font-weight: 800; font-size: 13.5px; }
+.wb-section-content { padding: 10px; background: #fff; }
 .wb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .wb-row { display: flex; justify-content: space-between; font-size: 14px; padding: 4px 0; border-bottom: 1px dashed #ccc; }
 .wb-row:last-child { border-bottom: none; }
 .wb-product-box { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; gap: 10px; }
-.wb-product-item { border: 1px solid #ddd; padding: 10px; border-radius: 6px; }
-.wb-total-box { margin-top: 20px; padding: 20px; background: #000; color: #fff; text-align: center; font-size: 24px; font-weight: 700; border-radius: 10px; }
-.wb-barcode { margin-top: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.wb-barcode svg { max-width: 100%; height: 90px; }
-.wb-footer { margin-top: 30px; display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; }
+.wb-product-item { border: 1px solid #94A3B8; padding: 10px; border-radius: 6px; background: #fff; }
+.wb-total-box { margin-top: 16px; padding: 14px; background: #fff; color: #000; border: 2.5px solid #000; text-align: center; font-size: 20px; font-weight: 900; border-radius: 8px; }
+.wb-barcode { margin-top: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.wb-barcode svg { max-width: 100%; height: 78px; }
+.wb-footer { margin-top: 24px; display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; }
 
 /* ─── Strict A5 Individual Waybill & Cooperating Entities Print Styles ── */
 .wb-page-a5 {
-  max-width: 148mm !important;
+  max-width: 136mm !important;
   min-height: auto !important;
   padding: 10px 12px !important;
   border: 1.5px solid #000 !important;
+  background: #fff !important;
 }
 .wb-page-a5 .wb-header { padding-bottom: 8px !important; margin-bottom: 10px !important; }
 .wb-page-a5 .wb-section { margin-top: 8px !important; }
 .wb-page-a5 .wb-section-title { padding: 5px 8px !important; font-size: 12px !important; }
 .wb-page-a5 .wb-section-content { padding: 6px 8px !important; }
 .wb-page-a5 .wb-row { font-size: 11.5px !important; padding: 3px 0 !important; }
-.wb-page-a5 .wb-total-box { margin-top: 10px !important; padding: 10px !important; font-size: 16px !important; }
+.wb-page-a5 .wb-total-box { margin-top: 10px !important; padding: 10px !important; font-size: 15px !important; }
 .wb-page-a5 .wb-barcode { margin-top: 10px !important; }
 .wb-page-a5 .wb-barcode svg { height: 55px !important; }
 .wb-page-a5 .wb-footer { margin-top: 14px !important; font-size: 12px !important; }
 
 .cp-print-a4 {
   width: 100%;
-  background: #fff;
+  background: #FFFFFF;
   color: #0F172A;
   font-family: "Cairo", sans-serif;
   direction: rtl;
@@ -785,6 +799,7 @@ option {
   border-bottom: 2.5px solid #0D7847;
   padding-bottom: 12px;
   margin-bottom: 14px;
+  background: #FFFFFF;
 }
 .cp-print-meta-grid {
   display: grid;
@@ -792,16 +807,16 @@ option {
   gap: 12px;
 }
 .cp-print-meta-box {
-  border: 1px solid #cbd5e1;
+  border: 1px solid #94A3B8;
   border-radius: 8px;
   padding: 10px 12px;
-  background: #f8fafc !important;
+  background: #FFFFFF !important;
 }
 .cp-print-meta-title {
   font-size: 12px;
   font-weight: 800;
   color: #0D7847;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid #CBD5E1;
   padding-bottom: 5px;
   margin-bottom: 6px;
 }
@@ -810,14 +825,14 @@ option {
   justify-content: space-between;
   font-size: 12px;
   padding: 2.5px 0;
-  color: #1e293b;
+  color: #0F172A;
 }
 .cp-print-summary-strip {
   margin-top: 14px;
   padding: 12px 16px;
-  border: 1.5px solid #0D7847;
+  border: 2px solid #0D7847;
   border-radius: 8px;
-  background: #f0fdf4 !important;
+  background: #FFFFFF !important;
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -828,11 +843,11 @@ option {
 /* Strict A5 Portrait Individual Waybill (148mm x 210mm) */
 .cp-waybill-a5 {
   width: 100%;
-  max-width: 136mm;
+  max-width: 134mm;
   margin: 0 auto;
-  background: #fff;
-  color: #000;
-  border: 2px solid #000;
+  background: #FFFFFF;
+  color: #000000;
+  border: 2px solid #000000;
   border-radius: 8px;
   padding: 12px;
   font-family: "Cairo", sans-serif;
@@ -845,22 +860,26 @@ option {
   border-bottom: 2px solid #000;
   padding-bottom: 8px;
   margin-bottom: 10px;
+  background: #FFFFFF;
 }
 .cp-wb5-box {
-  border: 1px solid #94a3b8;
+  border: 1px solid #64748B;
   border-radius: 6px;
   overflow: hidden;
   margin-bottom: 9px;
+  background: #FFFFFF;
 }
 .cp-wb5-box-title {
-  background: #0f172a !important;
-  color: #fff !important;
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  border-bottom: 1.5px solid #0F172A;
   padding: 5px 10px;
   font-size: 11.5px;
   font-weight: 800;
 }
 .cp-wb5-box-body {
   padding: 7px 10px;
+  background: #FFFFFF;
 }
 .cp-wb5-row {
   display: flex;
@@ -876,17 +895,20 @@ option {
   margin-top: 10px;
   padding: 12px;
   border-radius: 8px;
-  background: #0f172a !important;
-  color: #fff !important;
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  border: 2.5px solid #0F172A;
   text-align: center;
 }
 .cp-wb5-cod.prepaid {
-  background: #0D7847 !important;
+  background: #FFFFFF !important;
+  color: #0D7847 !important;
+  border: 2.5px solid #0D7847;
 }
 .cp-wb5-footer {
   margin-top: 14px;
   padding-top: 10px;
-  border-top: 1px dashed #64748b;
+  border-top: 1px dashed #475569;
   display: flex;
   justify-content: space-between;
   font-size: 11.5px;

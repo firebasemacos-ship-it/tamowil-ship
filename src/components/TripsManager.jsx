@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { CORE_TRIP_STATUSES, getCoreTripStatusMeta } from '@/services/tripsService';
+import { PrintPortal, PrintHeader } from './PrintPortal';
 
 const Svg = ({ children, size = 16, ...p }) => (
   <svg
@@ -613,38 +614,20 @@ export default function TripsManager({ onNavigate }) {
           PRINTABLE A4 RTL TRIP MANIFEST
       ══════════════════════════════════════════════════════════════════ */}
       {printTripPayload && (
-        <div className="printable-area hide-on-screen print-sheet-a4" dir="rtl">
-          <style>{`
-            @media print {
-              @page {
-                size: A4 portrait !important;
-                margin: 12mm !important;
-              }
-            }
-          `}</style>
+        <PrintPortal pageSize="A4">
           <div className="cp-print-a4">
-            <div className="cp-print-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <img src="/logo-color.png" alt="Tamowil Logo" style={{ height: '54px', objectFit: 'contain' }} />
-                <div>
-                  <div style={{ fontSize: '20px', fontWeight: 900, color: '#0D7847' }}>تمويل للتوصيل السريع</div>
-                  <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>
-                    كشف ومونيفيست رحلة — {printTripPayload.assignmentType === 'branch' ? 'تحويل وإسناد لفرع' : 'تسليم لمندوب'}
-                  </div>
-                </div>
-              </div>
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '20px', fontWeight: 900, color: '#0F172A' }}>
-                  رحلة رقم #{printTripPayload.tripNumber}
-                </div>
-                <div style={{ fontSize: '12px', color: '#334155', marginTop: '3px' }}>
-                  التاريخ: <strong>{fmtDateTime(printTripPayload.createdAt)}</strong>
-                </div>
-                <div style={{ fontSize: '12px', color: '#334155' }}>
+            <PrintHeader
+              subtitle={`كشف ومونيفيست رحلة — ${printTripPayload.assignmentType === 'branch' ? 'تحويل وإسناد لفرع' : 'تسليم لمندوب'}`}
+              title={`رحلة رقم #${printTripPayload.tripNumber}`}
+              referenceLabel="رقم الرحلة"
+              referenceValue={`#${printTripPayload.tripNumber}`}
+              dateTime={fmtDateTime(printTripPayload.createdAt)}
+              extraMeta={
+                <>
                   الحالة: <strong>{getCoreTripStatusMeta(printTripPayload.status).ar}</strong>
-                </div>
-              </div>
-            </div>
+                </>
+              }
+            />
 
             <div className="cp-print-meta-grid">
               <div className="cp-print-meta-box">
@@ -733,7 +716,7 @@ export default function TripsManager({ onNavigate }) {
               مونيفيست رحلة رسمي — شركة تمويل للتوصيل السريع — مقاس A4
             </div>
           </div>
-        </div>
+        </PrintPortal>
       )}
     </div>
   );

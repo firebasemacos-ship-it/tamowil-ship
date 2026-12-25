@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import AnimatedCounter from './AnimatedCounter';
+import { PrintPortal, PrintHeader } from './PrintPortal';
 
 // ── SVG Icons ──────────────────────────────────────────────────────────────────
 const Svg = ({ children, size = 18, ...p }) => (
@@ -352,6 +353,71 @@ export default function SafesManager() {
             </table>
           </div>
         </div>
+
+        {/* ══════════════ PRINTABLE SAFE LEDGER (A4) ══════════════ */}
+        <PrintPortal pageSize="A4">
+          <div className="cp-print-a4">
+            <PrintHeader
+              subtitle="إدارة الخزائن والسيولة النقدية"
+              title={`كشف حركات الخزينة — ${activeDetailSafe.name}`}
+              referenceLabel="رمز الخزينة"
+              referenceValue={activeDetailSafe.code || activeDetailSafe.id}
+              extraMeta={<>الفرع / النطاق: <strong>{activeDetailSafe.branch || 'المركز الرئيسي'}</strong></>}
+            />
+
+            <div className="cp-print-meta-grid">
+              <div className="cp-print-meta-box">
+                <div className="cp-print-meta-title">ملخص الأرصدة</div>
+                <div className="cp-print-meta-row"><span>الرصيد الافتتاحي:</span><strong dir="ltr">{fmt(activeSafeSummary.initial)}</strong></div>
+                <div className="cp-print-meta-row"><span>إجمالي الإيداعات (+):</span><strong dir="ltr">+{fmt(activeSafeSummary.deposits)}</strong></div>
+              </div>
+              <div className="cp-print-meta-box">
+                <div className="cp-print-meta-title">الموقف النقدي الحالي</div>
+                <div className="cp-print-meta-row"><span>إجمالي المصروفات (-):</span><strong dir="ltr">-{fmt(activeSafeSummary.withdrawals)}</strong></div>
+                <div className="cp-print-meta-row" style={{ color: '#0D7847', fontWeight: 900 }}><span>الرصيد الصافي الحالي:</span><strong dir="ltr">{fmt(activeSafeSummary.current)}</strong></div>
+              </div>
+            </div>
+
+            <table className="print-table" style={{ marginTop: '14px' }}>
+              <thead>
+                <tr>
+                  <th style={{ width: '36px', textAlign: 'center' }}>#</th>
+                  <th>التاريخ</th>
+                  <th>نوع الحركة</th>
+                  <th>المرجع</th>
+                  <th>البيان</th>
+                  <th>المبلغ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeSafeTransactions.map((tx, idx) => (
+                  <tr key={tx.id || idx}>
+                    <td style={{ textAlign: 'center' }}>{idx + 1}</td>
+                    <td>{tx.date ? new Date(tx.date).toLocaleString('ar-LY') : '—'}</td>
+                    <td>{(tx.type === 'deposit' || tx.type === 'transfer_in') ? 'إيداع / وارد' : 'صرف / صادر'}</td>
+                    <td dir="ltr" style={{ fontFamily: 'monospace' }}>{tx.ref || '—'}</td>
+                    <td>{tx.description || tx.note || '—'}</td>
+                    <td dir="ltr" style={{ fontWeight: 800 }}>
+                      {(tx.type === 'deposit' || tx.type === 'transfer_in') ? '+' : '-'}{Math.abs(Number(tx.amount || 0)).toLocaleString('ar-LY')} د.ل
+                    </td>
+                  </tr>
+                ))}
+                {activeSafeTransactions.length === 0 && (
+                  <tr><td colSpan="6" style={{ textAlign: 'center', padding: '18px' }}>لا توجد حركات مسجلة لهذه الخزينة.</td></tr>
+                )}
+              </tbody>
+            </table>
+
+            <div className="print-footer-signatures">
+              <div className="print-signature-box"><div className="print-signature-line">أمين الخزينة</div></div>
+              <div className="print-signature-box"><div className="print-signature-line">ختم الشركة</div></div>
+              <div className="print-signature-box"><div className="print-signature-line">المدير المالي</div></div>
+            </div>
+            <div className="print-footer-note">
+              كشف حركات خزينة رسمي — شركة تمويل للتوصيل السريع — مقاس A4
+            </div>
+          </div>
+        </PrintPortal>
       </div>
     );
   }

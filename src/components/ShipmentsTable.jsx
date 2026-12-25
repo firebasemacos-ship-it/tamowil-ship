@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
+import { PrintPortal, PrintHeader } from './PrintPortal';
 
 /* ─────────────────────────────────────────────
    Reusable sub-components (internal)
@@ -861,11 +862,10 @@ export default function ShipmentsTable({ onNavigate }) {
               onClick={e => e.stopPropagation()}
               dir={isAr ? 'rtl' : 'ltr'}
               style={{
-                background: isDark ? 'linear-gradient(160deg, rgba(13,18,38,0.98) 0%, rgba(8,12,28,0.99) 100%)' : 'var(--glass-bg)',
+                background: isDark ? '#151E2E' : '#FFFFFF',
                 border: '1px solid var(--glass-border)',
-                borderRadius: 20,
-                boxShadow: isDark ? '0 32px 64px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.05)' : '0 32px 64px rgba(0,0,0,0.1), inset 0 1px 0 rgba(255,255,255,0.5)',
-                backdropFilter: 'blur(40px)',
+                borderRadius: 16,
+                boxShadow: isDark ? '0 24px 56px rgba(0,0,0,0.55)' : '0 20px 48px rgba(15,23,42,0.14)',
                 width: '92vw',
                 maxWidth: 520,
                 overflow: 'hidden',
@@ -1075,11 +1075,10 @@ export default function ShipmentsTable({ onNavigate }) {
             onClick={e => e.stopPropagation()}
             dir={isAr ? 'rtl' : 'ltr'}
             style={{
-              background: isDark ? 'linear-gradient(160deg, rgba(13,18,38,0.98) 0%, rgba(8,12,28,0.99) 100%)' : 'var(--glass-bg)',
+              background: isDark ? '#151E2E' : '#FFFFFF',
               border: '1px solid var(--glass-border)',
-              borderRadius: 20,
-              boxShadow: isDark ? '0 32px 64px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.05)' : '0 32px 64px rgba(0,0,0,0.1), inset 0 1px 0 rgba(255,255,255,0.5)',
-              backdropFilter: 'blur(40px)',
+              borderRadius: 16,
+              boxShadow: isDark ? '0 24px 56px rgba(0,0,0,0.55)' : '0 20px 48px rgba(15,23,42,0.14)',
               width: '92vw',
               maxWidth: 400,
               overflow: 'hidden',
@@ -1346,9 +1345,8 @@ export default function ShipmentsTable({ onNavigate }) {
             style={{
               background: 'var(--card-bg)',
               border: '1px solid var(--glass-border)',
-              borderRadius: 20,
-              boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
-              backdropFilter: 'blur(40px)',
+              borderRadius: 16,
+              boxShadow: isDark ? '0 24px 56px rgba(0,0,0,0.55)' : '0 20px 48px rgba(15,23,42,0.14)',
               width: '92vw',
               maxWidth: 940,
               maxHeight: '90vh',
@@ -1740,36 +1738,17 @@ export default function ShipmentsTable({ onNavigate }) {
       )}
 
       {/* Printable Area (Manifest A4 or Individual Waybill A5) */}
-      <div className={`printable-area hide-on-screen ${printType === 'waybill' ? 'print-sheet-a5' : 'print-sheet-a4'}`} dir="rtl">
-        <style>{`
-          @media print {
-            @page {
-              size: ${printType === 'waybill' ? 'A5 portrait' : 'A4 portrait'} !important;
-              margin: ${printType === 'waybill' ? '6mm' : '12mm'} !important;
-            }
-          }
-        `}</style>
+      <PrintPortal pageSize={printType === 'waybill' ? 'A5' : 'A4'}>
         {printType === 'waybill' && selectedShipment ? (
           <div className="wb-page wb-page-a5">
             {/* HEADER */}
-            <div className="wb-header" style={{ marginBottom: '20px', paddingBottom: '15px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                <img src="/logo-color.png" alt="Logo" style={{ height: '55px', objectFit: 'contain' }} />
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '24px', fontWeight: 'bold', color: '#0D7847', lineHeight: '1.2' }}>تمويل للتوصيل السريع</span>
-                  <span style={{ fontSize: '14px', color: '#555' }}>نظام إدارة العمليات الذكي</span>
-                </div>
-              </div>
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '24px', fontWeight: '900', marginBottom: '6px', color: '#000' }}>بوليصة شحن</div>
-                <div style={{ fontSize: '14px', color: '#333' }}>
-                  رقم الشحنة: <strong style={{ fontSize: '16px', color: '#000' }}>{selectedShipment.trackingNumber}</strong>
-                </div>
-                <div style={{ fontSize: '14px', marginTop: '3px', color: '#333' }}>
-                  التاريخ: <strong>{new Date().toLocaleDateString('en-GB')}</strong>
-                </div>
-              </div>
-            </div>
+            <PrintHeader
+              compact
+              subtitle="نظام إدارة العمليات الذكي"
+              title="بوليصة شحن"
+              referenceLabel="رقم الشحنة"
+              referenceValue={selectedShipment.trackingNumber}
+            />
 
             {/* SENDER + RECEIVER */}
             <div className="wb-grid">
@@ -1832,23 +1811,14 @@ export default function ShipmentsTable({ onNavigate }) {
             </div>
           </div>
         ) : (
-          <>
-            <div className="wb-header" style={{ marginBottom: '20px', paddingBottom: '15px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                <img src="/logo-color.png" alt="Logo" style={{ height: '55px', objectFit: 'contain' }} />
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '24px', fontWeight: 'bold', color: '#0D7847', lineHeight: '1.2' }}>تمويل للتوصيل السريع</span>
-                  <span style={{ fontSize: '14px', color: '#555' }}>نظام إدارة العمليات الذكي</span>
-                </div>
-              </div>
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '24px', fontWeight: '900', marginBottom: '6px', color: '#000' }}>
-                  {manifestTripContext ? `كشف المينفيست — رحلة رقم #${manifestTripContext.tripNumber}` : 'كشف المينفيست'}
-                </div>
-                <div style={{ fontSize: '14px', color: '#333' }}>
-                  التاريخ: <strong style={{ fontSize: '16px', color: '#000' }}>{new Date().toLocaleDateString('en-GB')}</strong>
-                </div>
-                <div style={{ fontSize: '14px', marginTop: '3px', color: '#333' }}>
+          <div className="cp-print-a4">
+            <PrintHeader
+              subtitle="نظام إدارة العمليات الذكي"
+              title={manifestTripContext ? `كشف المونيفيست — رحلة رقم #${manifestTripContext.tripNumber}` : 'كشف المونيفيست'}
+              referenceLabel={manifestTripContext ? 'رقم الرحلة' : undefined}
+              referenceValue={manifestTripContext ? `#${manifestTripContext.tripNumber}` : undefined}
+              extraMeta={
+                <>
                   {manifestTripContext
                     ? `${manifestTripContext.assignmentType === 'branch' ? 'الفرع' : 'المندوب'}: `
                     : 'المندوب: '}
@@ -1857,9 +1827,9 @@ export default function ShipmentsTable({ onNavigate }) {
                       ? manifestTripContext.assigneeName
                       : (bulkDriverId ? drivers.find(d => d.id === bulkDriverId)?.name : '_________________')}
                   </strong>
-                </div>
-              </div>
-            </div>
+                </>
+              }
+            />
 
             <table className="print-table">
               <thead>
@@ -1910,9 +1880,9 @@ export default function ShipmentsTable({ onNavigate }) {
             <div className="print-footer-note">
               شكراً لتعاملكم مع شركة تمويل للتوصيل السريع - نظام إدارة العمليات الذكي
             </div>
-          </>
+          </div>
         )}
-      </div>
+      </PrintPortal>
 
       {/* Bulk Status Update Modal */}
       {showBulkStatusModal && (

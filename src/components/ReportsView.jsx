@@ -1,6 +1,7 @@
 'use client';
 import React, { useState } from 'react';
 import { useApp } from '@/context/AppContext';
+import { PrintPortal, PrintHeader } from './PrintPortal';
 
 const DAY_LABELS_AR = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'اليوم'];
 const DAY_LABELS_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'];
@@ -182,24 +183,24 @@ export default function ReportsView() {
       </div>
 
       {/* ══════════════ PRINTABLE FINANCIAL REPORT (A4) ══════════════ */}
-      
-
-      <div className="printable-area hide-on-screen" dir="rtl">
-        <div className="print-header">
-          <div className="print-logo-container"><img src="/logo-color.png" alt="Tamowil Delivery" /></div>
-          <p className="print-subtitle">التقرير المالي الشامل (Comprehensive Financial Report)</p>
-        </div>
-
-        <div className="print-meta-info">
-          <div>تاريخ التقرير: {new Date().toLocaleDateString('ar-LY')}</div>
-          <div>الفترة: {
-            dateFilter === 'all' ? 'كل الأوقات' :
-            dateFilter === 'today' ? 'اليوم' :
-            dateFilter === 'week' ? 'هذا الأسبوع' :
-            dateFilter === 'month' ? 'هذا الشهر' :
-            dateFilter === 'year' ? 'هذه السنة' : 'مخصص'
-          }</div>
-        </div>
+      <PrintPortal pageSize="A4">
+        <div className="cp-print-a4">
+          <PrintHeader
+            subtitle="التقارير والتحليلات المالية"
+            title="التقرير المالي الشامل"
+            extraMeta={
+              <>
+                الفترة:{' '}
+                <strong>
+                  {dateFilter === 'all' ? 'كل الأوقات' :
+                  dateFilter === 'today' ? 'اليوم' :
+                  dateFilter === 'week' ? 'هذا الأسبوع' :
+                  dateFilter === 'month' ? 'هذا الشهر' :
+                  dateFilter === 'year' ? 'هذه السنة' : 'مخصص'}
+                </strong>
+              </>
+            }
+          />
 
         <table className="print-table">
           <thead>
@@ -255,7 +256,8 @@ export default function ReportsView() {
         <div className="print-footer-note">
           شكراً لتعاملكم مع شركة تمويل للتوصيل السريع - نظام إدارة العمليات الذكي
         </div>
-      </div>
+        </div>
+      </PrintPortal>
     </div>
   );
 }

@@ -207,7 +207,7 @@ export default function EmployeesManager() {
       </div>
 
       {showModal && (
-        <div className="modal-overlay" style={{ backdropFilter: 'blur(4px)' }}>
+        <div className="modal-overlay">
           <div className="modal-content glass-panel pop-in" style={{ maxWidth: '600px', width: '95%', padding: '0', overflow: 'hidden' }}>
             <div style={{ padding: '24px', borderBottom: '1px solid var(--glass-border)', background: 'rgba(0,0,0,0.02)' }}>
               <h3 style={{ margin: 0 }}>{editingId ? 'تعديل بيانات الموظف' : 'إضافة موظف جديد'}</h3>

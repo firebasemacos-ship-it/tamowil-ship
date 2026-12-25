@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
+import { PrintPortal, PrintHeader } from './PrintPortal';
 
 // ── SVG helper ────────────────────────────────────────────────
 const S = ({ d, children, size = 16, ...p }) => (
@@ -722,13 +723,15 @@ export default function DriversManager() {
         </div>
       )}
 
-      {/* ══════════════ PRINTABLE AREA ══════════════ */}
-      
-      <div className="printable-area hide-on-screen" dir="rtl">
-        <div className="print-header">
-          <div className="print-logo-container"><img src="/logo-color.png" alt="Tamowil Delivery" style={{ height: '70px' }} /></div>
-          <p className="print-subtitle">{driverProfileModal ? 'كشف حساب وطلبات السائق' : 'كشف تسويات السائقين المنجزة'}</p>
-        </div>
+      {/* ══════════════ PRINTABLE AREA (A4) ══════════════ */}
+      <PrintPortal pageSize="A4">
+        <div className="cp-print-a4">
+          <PrintHeader
+            subtitle="إدارة المناديب والسائقين"
+            title={driverProfileModal ? 'كشف حساب وطلبات السائق' : 'كشف تسويات السائقين المنجزة'}
+            referenceLabel={driverProfileModal ? 'معرّف السائق' : undefined}
+            referenceValue={driverProfileModal ? driverProfileModal.id : undefined}
+          />
 
         {driverProfileModal ? (
           <>
@@ -737,7 +740,7 @@ export default function DriversManager() {
               <div><span style={{ fontWeight: 'bold' }}>رقم الهاتف:</span> <span dir="ltr">{driverProfileModal.phone}</span></div>
               <div><span style={{ fontWeight: 'bold' }}>المنطقة:</span> {driverProfileModal.zone}</div>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px', padding: '10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px', padding: '10px', background: '#FFFFFF', border: '1px solid #94A3B8', borderRadius: '6px' }}>
               <div><span style={{ fontWeight: 'bold' }}>شحنات مكتملة:</span> {driverProfileModal.shipmentsCompleted}</div>
               <div><span style={{ fontWeight: 'bold' }}>COD معلق:</span> <span dir="ltr">{driverProfileModal.pendingSettlement} د.ل</span></div>
               <div><span style={{ fontWeight: 'bold' }}>إجمالي مُسوَّى:</span> <span dir="ltr">{driverProfileModal.codSettled} د.ل</span></div>
@@ -846,7 +849,8 @@ export default function DriversManager() {
         <div className="print-footer-note">
           شكراً لتعاملكم مع شركة تمويل للتوصيل السريع - نظام إدارة العمليات الذكي
         </div>
-      </div>
+        </div>
+      </PrintPortal>
     </div>
   );
 }

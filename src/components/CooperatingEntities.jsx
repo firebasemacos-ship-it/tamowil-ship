@@ -58,6 +58,20 @@ const EMPTY_SHIPMENT_ROW = () => ({
   notes: '',
 });
 
+// Smart search normalization helpers (whitespace-insensitive names & digits-only phones)
+const normSearchText = (s) => String(s || '').toLowerCase().replace(/\s+/g, '');
+const normSearchDigits = (s) => String(s || '').replace(/\D+/g, '');
+const matchesPartnerShipmentQuery = (shipment, rawQuery) => {
+  const trimmed = String(rawQuery || '').trim();
+  if (!trimmed) return true;
+  const qText = normSearchText(trimmed);
+  const qDigits = normSearchDigits(trimmed);
+  const codeMatch = shipment.trackingCode && normSearchText(shipment.trackingCode).includes(qText);
+  const nameMatch = shipment.receiverName && normSearchText(shipment.receiverName).includes(qText);
+  const phoneMatch = qDigits.length > 0 && shipment.receiverPhone && normSearchDigits(shipment.receiverPhone).includes(qDigits);
+  return Boolean(codeMatch || nameMatch || phoneMatch);
+};
+
 const StatusPill = ({ status, isAr }) => {
   const m = PARTNER_STATUS_META[status] || PARTNER_STATUS_META.Received;
   return (
@@ -123,6 +137,7 @@ export default function CooperatingEntities() {
   const [expandedTripId, setExpandedTripId] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [globalShipmentQuery, setGlobalShipmentQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'driver' | 'company'
   const [shipmentStatusFilter, setShipmentStatusFilter] = useState('ALL');
   const [shipmentSearch, setShipmentSearch] = useState('');
@@ -192,7 +207,7 @@ export default function CooperatingEntities() {
     setPrintPayload(payload);
     setTimeout(() => {
       window.print();
-    }, 180);
+    }, 260);
   };
 
   // ── Enriched Partner Calculations ──────────────────────────────────────────
@@ -241,14 +256,31 @@ export default function CooperatingEntities() {
   }, [enrichedPartners]);
 
   // Pre-select all unsettled shipments & custodies when opening the Settlements tab
-  const openPartnerProfile = (partner) => {
+  const openPartnerProfile = (partner, options = {}) => {
     setSelectedPartnerId(partner.id);
-    setPartnerTab('trips');
+    setPartnerTab(options.tab || 'trips');
     setJustCreatedTripBanner(null);
-    const firstTrip = partner.trips[0];
-    setExpandedTripId(firstTrip ? firstTrip.id : null);
+    const targetTripId = options.tripId || partner.trips[0]?.id || null;
+    setExpandedTripId(targetTripId);
+    setShipmentSearch('');
     syncSettlementDefaults(partner.id);
   };
+
+  // Global search results across ALL partners' shipments
+  const globalShipmentResults = useMemo(() => {
+    const q = globalShipmentQuery.trim();
+    if (!q) return [];
+    const partnerMap = new Map((cooperatingPartners || []).map((p) => [p.id, p]));
+    const tripMap = new Map((partnerTrips || []).map((t) => [t.id, t]));
+    return (partnerShipments || [])
+      .filter((s) => matchesPartnerShipmentQuery(s, q))
+      .map((s) => ({
+        shipment: s,
+        partner: partnerMap.get(s.partnerId) || null,
+        trip: tripMap.get(s.tripId) || null,
+      }))
+      .slice(0, 60);
+  }, [globalShipmentQuery, partnerShipments, cooperatingPartners, partnerTrips]);
 
   const syncSettlementDefaults = (pId) => {
     const fin = computePartnerFinancials(pId, partnerShipments, partnerCustodies, partnerSettlements);
@@ -442,9 +474,8 @@ export default function CooperatingEntities() {
         fontWeight: 800,
         fontSize: '13.5px',
         color: '#fff',
-        background: toast.type === 'error' ? 'rgba(239,68,68,0.96)' : 'rgba(16,185,129,0.96)',
-        boxShadow: '0 12px 32px rgba(0,0,0,0.35)',
-        backdropFilter: 'blur(12px)',
+        background: toast.type === 'error' ? '#DC2626' : '#059669',
+        boxShadow: '0 10px 28px rgba(0,0,0,0.28)',
         display: 'flex',
         alignItems: 'center',
         gap: '10px',
@@ -473,15 +504,21 @@ export default function CooperatingEntities() {
     const filteredPartnerShipments = pAllShipments.filter((s) => {
       if (shipmentStatusFilter !== 'ALL' && s.status !== shipmentStatusFilter) return false;
       if (shipmentSearch.trim()) {
-        const q = shipmentSearch.toLowerCase();
-        return (
-          (s.trackingCode && s.trackingCode.toLowerCase().includes(q)) ||
-          (s.receiverName && s.receiverName.toLowerCase().includes(q)) ||
-          (s.receiverPhone && s.receiverPhone.includes(q))
-        );
+        return matchesPartnerShipmentQuery(s, shipmentSearch);
       }
       return true;
     });
+
+    // Quick partner-level shipment search matches (visible from any tab inside partner workspace)
+    const quickPartnerSearchMatches = shipmentSearch.trim()
+      ? pAllShipments
+          .filter((s) => matchesPartnerShipmentQuery(s, shipmentSearch))
+          .map((s) => ({
+            shipment: s,
+            trip: p.trips.find((t) => t.id === s.tripId) || null,
+          }))
+          .slice(0, 40)
+      : [];
 
     // Live Settlement Builder calculation based on checkboxes
     const selShips = pAllShipments.filter((s) => !s.isSettled && selectedStlShipIds.includes(s.id));
@@ -755,6 +792,140 @@ export default function CooperatingEntities() {
               {fin.receivedCount} شحنة جارية • {fin.failedReturnedUnsettledCount} متعذرة/مرتجعة
             </div>
           </div>
+        </div>
+
+        {/* Quick Partner Shipment Search Bar (works from any tab) */}
+        <div
+          className="glass-card"
+          style={{
+            padding: '14px 18px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px',
+            borderColor: shipmentSearch.trim() ? 'rgba(16,185,129,0.4)' : 'var(--card-border)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', flex: '1 1 280px' }}>
+              <input
+                type="text"
+                className="glass-input"
+                style={{ width: '100%', paddingRight: '38px', paddingLeft: shipmentSearch ? '36px' : '14px' }}
+                placeholder={`بحث سريع في شحنات ${p.name}: اسم المستلم، رقم الهاتف، أو كود الشحنة...`}
+                value={shipmentSearch}
+                onChange={(e) => setShipmentSearch(e.target.value)}
+                aria-label="بحث سريع في شحنات الجهة"
+              />
+              <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)' }}>
+                {Icon.search}
+              </span>
+              {shipmentSearch && (
+                <button
+                  type="button"
+                  onClick={() => setShipmentSearch('')}
+                  style={{
+                    position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)',
+                    background: 'transparent', border: 'none', color: 'var(--text-tertiary)', cursor: 'pointer', padding: '4px',
+                    display: 'inline-flex', alignItems: 'center'
+                  }}
+                  title="مسح البحث"
+                >
+                  {Icon.x}
+                </button>
+              )}
+            </div>
+            {shipmentSearch.trim() && (
+              <span style={{ fontSize: '12px', fontWeight: 800, color: '#10B981', whiteSpace: 'nowrap' }}>
+                {quickPartnerSearchMatches.length} نتيجة مطابقة
+              </span>
+            )}
+          </div>
+
+          {shipmentSearch.trim() && partnerTab !== 'shipments' && (
+            <div className="table-wrapper" tabIndex={0} role="region" aria-label="نتائج البحث في شحنات الجهة">
+              <table className="custom-table">
+                <thead>
+                  <tr>
+                    <th>كود الشحنة</th>
+                    <th>المستلم</th>
+                    <th>رقم الهاتف</th>
+                    <th>القيمة</th>
+                    <th>رقم الرحلة</th>
+                    <th>الحالة الحالية</th>
+                    <th>إجراءات سريعة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {quickPartnerSearchMatches.map(({ shipment: sh, trip: tr }) => (
+                    <tr key={sh.id}>
+                      <td style={{ fontFamily: 'monospace', fontWeight: 800, color: 'var(--primary-color)' }} dir="ltr">{sh.trackingCode}</td>
+                      <td style={{ fontWeight: 700 }}>{sh.receiverName}</td>
+                      <td dir="ltr">{sh.receiverPhone}</td>
+                      <td style={{ fontWeight: 800 }} dir="ltr">{sh.isPrepaid ? '0 د.ل (خالصة)' : fmt(sh.amount)}</td>
+                      <td style={{ fontWeight: 800 }}>{tr ? `رحلة #${tr.tripNumber}` : '—'}</td>
+                      <td>
+                        <select
+                          className="glass-input"
+                          disabled={sh.isSettled}
+                          style={{
+                            padding: '5px 8px',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            width: 'auto',
+                            minWidth: '155px',
+                            color: PARTNER_STATUS_META[sh.status]?.color,
+                            borderColor: PARTNER_STATUS_META[sh.status]?.border,
+                          }}
+                          value={sh.status}
+                          onChange={(e) => handleChangeShipmentStatus(sh, e.target.value)}
+                        >
+                          {PARTNER_STATUSES.map((st) => (
+                            <option key={st} value={st}>{PARTNER_STATUS_META[st].ar}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          {tr && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPartnerTab('trips');
+                                setExpandedTripId(tr.id);
+                              }}
+                              className="pro-btn-secondary"
+                              style={{ padding: '6px 10px', fontSize: '11.5px' }}
+                            >
+                              {Icon.trip}
+                              <span>فتح الرحلة</span>
+                            </button>
+                          )}
+                          {!sh.isSettled && sh.status !== 'Delivered' && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingShipment({ ...sh })}
+                              className="pro-btn-secondary"
+                              style={{ padding: '6px 8px' }}
+                              title="تعديل بيانات الشحنة"
+                            >
+                              {Icon.edit}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {quickPartnerSearchMatches.length === 0 && (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: 'center', padding: '18px', color: 'var(--text-tertiary)' }}>
+                        لا توجد شحنات مطابقة للبحث داخل حساب {p.name}.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Sub-Navigation Tabs */}
@@ -2270,6 +2441,173 @@ export default function CooperatingEntities() {
             مدفوع بالتسويات السابقة: <strong dir="ltr">{fmt(globalTotals.totalSettledPaid)}</strong>
           </div>
         </div>
+      </div>
+
+      {/* Global Partner Shipments Search Engine (All Partners) */}
+      <div
+        className="glass-card"
+        style={{
+          padding: '18px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px',
+          borderColor: globalShipmentQuery.trim() ? 'rgba(16,185,129,0.42)' : 'rgba(99,102,241,0.22)',
+          background: globalShipmentQuery.trim() ? 'rgba(16,185,129,0.04)' : undefined,
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ color: '#10B981', display: 'inline-flex' }}>{Icon.search}</span>
+            <strong style={{ fontSize: '14.5px', color: 'var(--text-primary)' }}>
+              بحث شامل في جميع طلبيات الجهات المتعاونة
+            </strong>
+          </div>
+          {globalShipmentQuery.trim() && (
+            <span
+              style={{
+                padding: '4px 11px',
+                borderRadius: '99px',
+                fontSize: '11.5px',
+                fontWeight: 800,
+                background: 'rgba(16,185,129,0.14)',
+                color: '#10B981',
+              }}
+            >
+              {globalShipmentResults.length} نتيجة مطابقة
+            </span>
+          )}
+        </div>
+
+        <div style={{ position: 'relative' }}>
+          <input
+            type="text"
+            className="glass-input"
+            style={{ width: '100%', paddingRight: '40px', paddingLeft: globalShipmentQuery ? '40px' : '14px', fontSize: '13.5px' }}
+            placeholder="ابحث فوراً باسم المستلم، رقم الهاتف، أو كود الشحنة (مثال: CP-2-001-8637)..."
+            value={globalShipmentQuery}
+            onChange={(e) => setGlobalShipmentQuery(e.target.value)}
+            aria-label="بحث شامل عن طلبيات الجهات المتعاونة"
+          />
+          <span style={{ position: 'absolute', right: '13px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)' }}>
+            {Icon.search}
+          </span>
+          {globalShipmentQuery && (
+            <button
+              type="button"
+              onClick={() => setGlobalShipmentQuery('')}
+              style={{
+                position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)',
+                background: 'transparent', border: 'none', color: 'var(--text-tertiary)', cursor: 'pointer', padding: '4px',
+                display: 'inline-flex', alignItems: 'center'
+              }}
+              title="مسح البحث"
+            >
+              {Icon.x}
+            </button>
+          )}
+        </div>
+
+        {globalShipmentQuery.trim() && (
+          <div
+            className="table-wrapper"
+            tabIndex={0}
+            role="region"
+            aria-label="نتائج البحث الشامل في طلبيات الجهات المتعاونة"
+            style={{ border: '1px solid var(--card-border)', borderRadius: '14px' }}
+          >
+            <table className="custom-table">
+              <thead>
+                <tr>
+                  <th>كود الشحنة</th>
+                  <th>المستلم</th>
+                  <th>رقم الهاتف</th>
+                  <th>القيمة</th>
+                  <th>الحالة الحالية</th>
+                  <th>الجهة المتعاونة</th>
+                  <th>الرحلة</th>
+                  <th>إجراءات سريعة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {globalShipmentResults.map(({ shipment: sh, partner: pr, trip: tr }) => {
+                  const enrichedPr = pr ? enrichedPartners.find((ep) => ep.id === pr.id) : null;
+                  return (
+                    <tr key={sh.id}>
+                      <td style={{ fontFamily: 'monospace', fontWeight: 800, color: 'var(--primary-color)' }} dir="ltr">
+                        {sh.trackingCode}
+                      </td>
+                      <td style={{ fontWeight: 700 }}>{sh.receiverName}</td>
+                      <td dir="ltr">{sh.receiverPhone}</td>
+                      <td style={{ fontWeight: 800 }} dir="ltr">
+                        {sh.isPrepaid ? '0 د.ل (خالصة)' : fmt(sh.amount)}
+                      </td>
+                      <td>
+                        <select
+                          className="glass-input"
+                          disabled={sh.isSettled}
+                          style={{
+                            padding: '5px 8px',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            width: 'auto',
+                            minWidth: '155px',
+                            color: PARTNER_STATUS_META[sh.status]?.color,
+                            borderColor: PARTNER_STATUS_META[sh.status]?.border,
+                            opacity: sh.isSettled ? 0.7 : 1,
+                          }}
+                          value={sh.status}
+                          onChange={(e) => handleChangeShipmentStatus(sh, e.target.value)}
+                          aria-label={`تحديث حالة الشحنة ${sh.trackingCode}`}
+                        >
+                          {PARTNER_STATUSES.map((st) => (
+                            <option key={st} value={st}>{PARTNER_STATUS_META[st].ar}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td style={{ fontWeight: 700 }}>{pr?.name || '—'}</td>
+                      <td style={{ fontWeight: 800 }}>{tr ? `رحلة #${tr.tripNumber}` : '—'}</td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          {enrichedPr && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openPartnerProfile(enrichedPr, { tab: 'trips', tripId: tr?.id || null });
+                                setGlobalShipmentQuery('');
+                              }}
+                              className="glass-button"
+                              style={{ padding: '6px 12px', fontSize: '11.5px' }}
+                            >
+                              {Icon.trip}
+                              <span>الانتقال للرحلة</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => triggerPrint({ mode: 'waybill', partner: pr, trip: tr, shipment: sh })}
+                            className="pro-btn-secondary"
+                            style={{ padding: '6px 10px', fontSize: '11px' }}
+                            title="طباعة بوليصة A5"
+                          >
+                            {Icon.print}
+                            <span>A5</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {globalShipmentResults.length === 0 && (
+                  <tr>
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-tertiary)' }}>
+                      لا توجد طلبيات مطابقة لـ "{globalShipmentQuery}" في أي جهة متعاونة.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Filter & Search Bar */}

@@ -13,12 +13,6 @@ export default function RootLayout({ children }) {
 
       <body suppressHydrationWarning={true}>
         <AppProvider>
-          <div className="liquid-bg-container">
-            <div className="blob blob-cyan"></div>
-            <div className="blob blob-purple"></div>
-            <div className="blob blob-green"></div>
-          </div>
-          <div className="blur-overlay"></div>
           {children}
         </AppProvider>
       </body>

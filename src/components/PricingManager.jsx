@@ -1,6 +1,7 @@
 'use client';
 import React, { useState } from 'react';
 import { useApp } from '@/context/AppContext';
+import { PrintPortal, PrintHeader } from './PrintPortal';
 
 export default function PricingManager() {
   const { lang, cityPricing: pricing, updateCityFee, toggleCityActive, addCity, deleteCity } = useApp();
@@ -193,49 +194,37 @@ export default function PricingManager() {
       )}
 
       {/* ══════════════ PRINTABLE PRICING REPORT (A4) ══════════════ */}
-      <div className="printable-area hide-on-screen" dir="rtl" style={{ fontFamily: 'system-ui, -apple-system, sans-serif', color: '#0F172A', padding: '15px' }}>
-        
-        {/* Header Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '3px solid #0D7847', paddingBottom: '16px', marginBottom: '20px' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <img src="/logo-color.png" alt="Tamowil Express" style={{ height: '65px', objectFit: 'contain' }} />
-              <div>
-                <h1 style={{ fontSize: '22px', fontWeight: '900', color: '#0D7847', margin: 0, letterSpacing: '-0.5px' }}>كشف أسعار ورسوم التوصيل المعتمدة</h1>
-                <p style={{ fontSize: '13px', fontWeight: '600', color: '#475569', margin: '4px 0 0' }}>شركة تمويل لخدمات الشحن والحلول اللوجستية السريعة</p>
-              </div>
-            </div>
-          </div>
-          <div style={{ textAlign: 'left', background: '#F0FDF4', border: '1px solid #BBF7D0', padding: '10px 16px', borderRadius: '10px' }}>
-            <div style={{ fontSize: '11px', color: '#166534', fontWeight: '700' }}>رقم الكشف: PRC-{new Date().getFullYear()}{String(new Date().getMonth() + 1).padStart(2, '0')}</div>
-            <div style={{ fontSize: '12px', color: '#0D7847', fontWeight: '800', marginTop: '2px' }}>تاريخ الإصدار: {new Date().toLocaleDateString('ar-LY')}</div>
-          </div>
-        </div>
-
-
+      <PrintPortal pageSize="A4">
+        <div className="cp-print-a4" style={{ color: '#0F172A', background: '#FFFFFF' }}>
+          <PrintHeader
+            subtitle="لائحة أسعار ورسوم التوصيل المعتمدة"
+            title="كشف أسعار التوصيل"
+            referenceLabel="رقم الكشف"
+            referenceValue={`PRC-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}`}
+          />
 
         {/* Pricing Table */}
-        <table style={{ width: '100%', borderCollapse: 'collapse', borderRadius: '8px', overflow: 'hidden', border: '1px solid #CBD5E1' }}>
+        <table className="print-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ background: '#0D7847', color: '#FFFFFF' }}>
-              <th style={{ padding: '11px 12px', fontSize: '13px', fontWeight: '800', textAlign: 'center', width: '10%', borderBottom: '2px solid #065F46' }}>#</th>
-              <th style={{ padding: '11px 16px', fontSize: '13px', fontWeight: '800', textAlign: 'right', width: '50%', borderBottom: '2px solid #065F46' }}>المدينة / المنطقة</th>
-              <th style={{ padding: '11px 16px', fontSize: '14px', fontWeight: '900', textAlign: 'center', width: '25%', borderBottom: '2px solid #065F46', background: '#065F46' }}>سعر التوصيل (د.ل)</th>
-              <th style={{ padding: '11px 12px', fontSize: '13px', fontWeight: '800', textAlign: 'center', width: '15%', borderBottom: '2px solid #065F46' }}>الحالة</th>
+            <tr>
+              <th style={{ textAlign: 'center', width: '10%' }}>#</th>
+              <th style={{ textAlign: 'right', width: '50%' }}>المدينة / المنطقة</th>
+              <th style={{ textAlign: 'center', width: '25%' }}>سعر التوصيل (د.ل)</th>
+              <th style={{ textAlign: 'center', width: '15%' }}>الحالة</th>
             </tr>
           </thead>
           <tbody>
             {pricing.map((c, idx) => (
-              <tr key={c.city} style={{ background: idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
-                <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '13px', color: '#64748B', fontWeight: '700' }}>{idx + 1}</td>
-                <td style={{ padding: '10px 16px', textAlign: 'right', fontSize: '14px', color: '#0F172A', fontWeight: '800' }}>
+              <tr key={c.city}>
+                <td style={{ textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
+                <td style={{ textAlign: 'right', fontWeight: 800 }}>
                   {c.city}
                 </td>
-                <td style={{ padding: '10px 16px', textAlign: 'center', fontSize: '15px', color: '#0D7847', fontWeight: '900', background: idx % 2 === 0 ? '#F0FDF4' : '#DCFCE7' }} dir="ltr">
+                <td style={{ textAlign: 'center', color: '#0D7847', fontWeight: 900 }} dir="ltr">
                   {c.fee + c.codFee} د.ل
                 </td>
-                <td style={{ padding: '10px 12px', textAlign: 'center', fontSize: '12px', fontWeight: '800' }}>
-                  <span style={{ padding: '3px 10px', borderRadius: '6px', background: c.active ? '#DCFCE7' : '#FEE2E2', color: c.active ? '#15803D' : '#991B1B' }}>
+                <td style={{ textAlign: 'center', fontWeight: 800 }}>
+                  <span style={{ padding: '2px 8px', borderRadius: '4px', border: `1px solid ${c.active ? '#0D7847' : '#B91C1C'}`, color: c.active ? '#0D7847' : '#B91C1C', fontSize: '11.5px' }}>
                     {c.active ? 'مُفعل' : 'غير متوفر'}
                   </span>
                 </td>
@@ -245,38 +234,36 @@ export default function PricingManager() {
         </table>
 
         {/* Policy Note Box */}
-        <div style={{ marginTop: '24px', padding: '14px 18px', background: '#F1F5F9', borderRight: '4px solid #0D7847', borderRadius: '8px', fontSize: '11px', color: '#334155', lineHeight: '1.6' }}>
+        <div style={{ marginTop: '20px', padding: '12px 16px', background: '#FFFFFF', border: '1px solid #94A3B8', borderRight: '4px solid #0D7847', borderRadius: '6px', fontSize: '11.5px', color: '#0F172A', lineHeight: '1.6', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           <strong style={{ color: '#0D7847', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 2.38 1.19 4.47 3 5.74V17a1 1 0 001 1h6a1 1 0 001-1v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 00-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg> الشروط والتعليمات التنظيمية:
           </strong>
           <ul style={{ margin: '4px 0 0', paddingRight: '18px' }}>
             <li>الأسعار المبينة أعلاه معتمدة ورسمية ومحتسبة بالدينار الليبي (د.ل).</li>
             <li>يتم تحصيل رسوم الخدمة وفق الإجمالي الموضح شامل التوصيل المباشر وعمولة التحصيل.</li>
-            <li>أي تغيير أو تعديل على جدول الأسعار يتطلب اعتماد الإدارة المالية والمدير التنفيذي لشركة تمويل.</li>
+            <li>أي تغيير أو تعديل على جدول الأسعار يتطلب اعتماد الإدارة المالية والمدير التنفيذي لشركة تمويل للتوصيل السريع.</li>
           </ul>
         </div>
 
         {/* Signatures & Seals Section */}
-        <div style={{ marginTop: '45px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px', textAlign: 'center' }}>
-          <div style={{ border: '1px dashed #CBD5E1', padding: '15px', borderRadius: '10px', background: '#FAFAFA' }}>
-            <div style={{ fontSize: '12px', fontWeight: '800', color: '#0F172A', marginBottom: '40px' }}>اعتماد مدير العمليات</div>
-            <div style={{ borderTop: '1px solid #94A3B8', paddingTop: '6px', fontSize: '11px', color: '#64748B' }}>التوقيع والتاريخ</div>
+        <div className="print-footer-signatures">
+          <div className="print-signature-box">
+            <div className="print-signature-line">اعتماد مدير العمليات</div>
           </div>
-          <div style={{ border: '1px dashed #CBD5E1', padding: '15px', borderRadius: '10px', background: '#FAFAFA' }}>
-            <div style={{ fontSize: '12px', fontWeight: '800', color: '#0F172A', marginBottom: '40px' }}>ختم الشركة الرسمي</div>
-            <div style={{ borderTop: '1px solid #94A3B8', paddingTop: '6px', fontSize: '11px', color: '#64748B' }}>شركة تمويل للتوصيل السريع</div>
+          <div className="print-signature-box">
+            <div className="print-signature-line">ختم الشركة الرسمي</div>
           </div>
-          <div style={{ border: '1px dashed #CBD5E1', padding: '15px', borderRadius: '10px', background: '#FAFAFA' }}>
-            <div style={{ fontSize: '12px', fontWeight: '800', color: '#0F172A', marginBottom: '40px' }}>اعتماد الشؤون المالية</div>
-            <div style={{ borderTop: '1px solid #94A3B8', paddingTop: '6px', fontSize: '11px', color: '#64748B' }}>التوقيع والتاريخ</div>
+          <div className="print-signature-box">
+            <div className="print-signature-line">اعتماد الشؤون المالية</div>
           </div>
         </div>
 
         {/* Footer Note */}
-        <div style={{ marginTop: '25px', textTransform: 'uppercase', fontSize: '10px', color: '#94A3B8', textAlign: 'center', borderTop: '1px solid #E2E8F0', paddingTop: '10px' }}>
-          Tamowil Logistics & Delivery System — Official Approved Pricing Report — Page 1 of 1
+        <div className="print-footer-note">
+          كشف الأسعار الرسمي المعتمد — شركة تمويل للتوصيل السريع — مقاس A4
         </div>
-      </div>
+        </div>
+      </PrintPortal>
     </div>
   );
 }

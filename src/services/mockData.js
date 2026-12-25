@@ -678,7 +678,7 @@ export async function getUsers() {
   const { data: payouts } = await supabase.from('payout_requests').select('id, amount, status, merchant_id');
   const { data: transactions } = await supabase.from('transactions').select('id, amount, type, reference, type_ar, merchant_id');
 
-  return merchants.map(m => {
+  return merchants.filter(m => !m.is_deleted).map(m => {
     const mShipments = (shipments || []).filter(s => s.merchant_id === m.id && (s.status === 'Delivered' || s.status === 'تم التسليم'));
     const mApprovedPayouts = (payouts || []).filter(p => p.merchant_id === m.id && p.status === 'Approved');
     const mTransactions = (transactions || []).filter(t => t.merchant_id === m.id);
@@ -759,6 +759,73 @@ export async function addMerchant(data) {
   }
 
   return getUsers();
+}
+
+export async function inspectMerchantRelations(merchantId) {
+  if (!merchantId) {
+    return { shipments: 0, transactions: 0, payouts: 0, tickets: 0, total: 0 };
+  }
+  const [shipRes, txRes, payoutRes, ticketRes] = await Promise.all([
+    supabase.from('shipments').select('tracking_number', { count: 'exact', head: true }).eq('merchant_id', merchantId),
+    supabase.from('transactions').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId),
+    supabase.from('payout_requests').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId),
+    supabase.from('tickets').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId),
+  ]);
+  const counts = {
+    shipments: shipRes.count || 0,
+    transactions: txRes.count || 0,
+    payouts: payoutRes.count || 0,
+    tickets: ticketRes.count || 0,
+  };
+  return {
+    ...counts,
+    total: counts.shipments + counts.transactions + counts.payouts + counts.tickets,
+  };
+}
+
+export async function deleteMerchant(merchantId) {
+  if (!merchantId) throw new Error('معرّف المتجر غير صالح');
+  const counts = await inspectMerchantRelations(merchantId);
+
+  if (counts.total > 0) {
+    // Safe Soft Delete / Archival: protects historical shipments & prevents ON DELETE CASCADE
+    // on transactions, payout_requests, and tickets from erasing accounting records.
+    const { error } = await supabase
+      .from('merchants')
+      .update({
+        is_deleted: true,
+        active: false,
+        deleted_at: new Date().toISOString(),
+      })
+      .eq('id', merchantId);
+
+    if (error) {
+      console.error('deleteMerchant soft-delete error:', error);
+      throw new Error(error.message || 'تعذر أرشفة المتجر بأمان');
+    }
+
+    return { mode: 'archived', counts };
+  }
+
+  // Zero linked shipments / financial records -> safe clean Hard Delete
+  const { error } = await supabase.from('merchants').delete().eq('id', merchantId);
+  if (error) {
+    console.error('deleteMerchant hard-delete error:', error);
+    throw new Error(error.message || 'تعذر حذف المتجر');
+  }
+
+  // Clean up branch assignment metadata if present
+  try {
+    const meta = await getBranchMeta();
+    if (meta?.assignments?.merchants && meta.assignments.merchants[merchantId]) {
+      delete meta.assignments.merchants[merchantId];
+      await saveBranchMeta(meta);
+    }
+  } catch (metaErr) {
+    console.warn('Could not clean branch assignment for deleted merchant:', metaErr);
+  }
+
+  return { mode: 'deleted', counts };
 }
 
 export async function toggleUserVerification(id) {
