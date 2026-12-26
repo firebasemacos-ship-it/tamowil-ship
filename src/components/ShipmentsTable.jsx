@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { PrintPortal, PrintHeader } from './PrintPortal';
+import { computeShipmentFinancials } from '@/services/mockData';
 
 /* ─────────────────────────────────────────────
    Reusable sub-components (internal)
@@ -89,6 +90,7 @@ export default function ShipmentsTable({ onNavigate }) {
     shipmentsList,
     merchants,
     updateShipmentStatus,
+    bulkUpdateShipmentStatuses,
     addShipment,
     editShipment,
     deleteShipment,
@@ -155,19 +157,16 @@ export default function ShipmentsTable({ onNavigate }) {
 
   const handleBulkStatusUpdate = async () => {
     if (!bulkStatus || selectedForBulk.length === 0) return;
-    const count = selectedForBulk.length;
-    const noteText = bulkNote.trim() 
-      ? bulkNote.trim() 
+    const noteText = bulkNote.trim()
+      ? bulkNote.trim()
       : (isAr ? `تحديث جماعي للحالة إلى ${statusLabel(bulkStatus)}` : `Bulk status update to ${bulkStatus}`);
-    
-    for (const tracking of selectedForBulk) {
-      await updateShipmentStatus(
-        tracking,
-        bulkStatus,
-        'مركز العمليات الرئيسي',
-        noteText,
-        noteText
-      );
+
+    if (bulkUpdateShipmentStatuses) {
+      await bulkUpdateShipmentStatuses([...selectedForBulk], bulkStatus, 'مركز العمليات الرئيسي', noteText, noteText);
+    } else {
+      for (const tracking of selectedForBulk) {
+        await updateShipmentStatus(tracking, bulkStatus, 'مركز العمليات الرئيسي', noteText, noteText);
+      }
     }
     setSelectedForBulk([]);
     setBulkStatus('');
@@ -349,19 +348,30 @@ export default function ShipmentsTable({ onNavigate }) {
 
     setIsProcessingBulkModal(true);
     let updatedCount = 0;
-    for (const tracking of targets) {
-      try {
-        await updateShipmentStatus(
-          tracking,
+    try {
+      if (bulkUpdateShipmentStatuses) {
+        const res = await bulkUpdateShipmentStatuses(
+          targets,
           bulkSelectedStatus,
           'Sorting Hub',
           `تحديث جماعي للحالة إلى ${bulkSelectedStatus}`,
           `Bulk status update to ${bulkSelectedStatus}`
         );
-        updatedCount++;
-      } catch (err) {
-        console.error(`Error bulk updating ${tracking}:`, err);
+        updatedCount = res?.updatedCount ?? targets.length;
+      } else {
+        for (const tracking of targets) {
+          await updateShipmentStatus(
+            tracking,
+            bulkSelectedStatus,
+            'Sorting Hub',
+            `تحديث جماعي للحالة إلى ${bulkSelectedStatus}`,
+            `Bulk status update to ${bulkSelectedStatus}`
+          );
+          updatedCount++;
+        }
       }
+    } catch (err) {
+      console.error('Error bulk updating shipments:', err);
     }
     setIsProcessingBulkModal(false);
     setShowBulkStatusModal(false);
@@ -397,6 +407,7 @@ export default function ShipmentsTable({ onNavigate }) {
   };
 
   const handleOpenEdit = (shipment) => {
+    const fin = computeShipmentFinancials(shipment);
     setEditForm({
       trackingNumber: shipment.trackingNumber,
       senderName: shipment.senderName,
@@ -405,9 +416,12 @@ export default function ShipmentsTable({ onNavigate }) {
       receiverName: shipment.receiverName,
       receiverPhone: shipment.receiverPhone,
       receiverCity: shipment.receiverCity,
-      price: shipment.price,
-      deliveryFee: shipment.deliveryFee,
-      codFee: shipment.codFee
+      productPrice: fin.productPrice,
+      price: fin.collectFromReceiver,
+      deliveryFee: fin.deliveryFee,
+      codFee: fin.codFee,
+      deliveryChargeOn: fin.senderPays ? 'المرسل' : 'المستلم',
+      freeService: fin.isFreeService,
     });
     setShowEdit(true);
   };
@@ -415,7 +429,20 @@ export default function ShipmentsTable({ onNavigate }) {
   const handleSaveEdit = (e) => {
     e.preventDefault();
     if (!editForm) return;
-    editShipment(editForm.trackingNumber, editForm);
+    const fin = computeShipmentFinancials({
+      productPrice: editForm.productPrice,
+      deliveryFee: editForm.deliveryFee,
+      codFee: editForm.codFee,
+      deliveryChargeOn: editForm.deliveryChargeOn,
+      freeService: editForm.freeService,
+    });
+    editShipment(editForm.trackingNumber, {
+      ...editForm,
+      productPrice: fin.productPrice,
+      deliveryFee: fin.deliveryFee,
+      codFee: fin.codFee,
+      price: fin.collectFromReceiver,
+    });
     setShowEdit(false);
     setEditForm(null);
   };
@@ -585,7 +612,7 @@ export default function ShipmentsTable({ onNavigate }) {
           style={{
             padding: '16px 22px',
             borderRadius: '16px',
-            background: 'linear-gradient(135deg, rgba(16,185,129,0.16), rgba(99,102,241,0.10))',
+            background: 'var(--bg-gradient-2)',
             border: '1px solid rgba(16,185,129,0.38)',
             display: 'flex',
             justifyContent: 'space-between',
@@ -766,7 +793,7 @@ export default function ShipmentsTable({ onNavigate }) {
               <th>{isAr ? 'التاجر (المرسل)' : 'Merchant (Sender)'}</th>
               <th>{isAr ? 'المستلم' : 'Recipient'}</th>
               <th>{isAr ? 'المدينة' : 'Destination'}</th>
-              <th>{isAr ? 'القيمة الكلية' : 'COD Amount'}</th>
+              <th>{isAr ? 'المطلوب تحصيله / التفصيل المالي' : 'COD & Fee Breakdown'}</th>
               <th>{isAr ? 'الحالة' : 'Status'}</th>
               <th>{isAr ? 'الإجراءات' : 'Actions'}</th>
             </tr>
@@ -793,7 +820,33 @@ export default function ShipmentsTable({ onNavigate }) {
                   <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>{shipment.receiverPhone}</div>
                 </td>
                 <td>{shipment.receiverCity}</td>
-                <td className="font-semibold">{shipment.price} د.ل</td>
+                <td>
+                  {(() => {
+                    const fin = computeShipmentFinancials(shipment);
+                    const badgeStyle = fin.isFreeService
+                      ? { background: 'rgba(59,130,246,0.12)', color: '#3B82F6', border: '1px solid rgba(59,130,246,0.28)' }
+                      : fin.senderPays
+                        ? { background: 'rgba(245,158,11,0.12)', color: '#D97706', border: '1px solid rgba(245,158,11,0.3)' }
+                        : { background: 'rgba(16,185,129,0.12)', color: '#059669', border: '1px solid rgba(16,185,129,0.28)' };
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span className="font-bold" style={{ color: 'var(--text-primary)' }} dir="ltr">
+                            {fin.collectFromReceiver} د.ل
+                          </span>
+                          <span style={{ ...badgeStyle, fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 6, whiteSpace: 'nowrap' }}>
+                            {isAr ? fin.chargeLabelAr : fin.chargeLabelEn}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <span>{isAr ? 'بضاعة:' : 'Goods:'} <strong style={{ color: 'var(--text-secondary)' }}>{fin.productPrice}</strong></span>
+                          <span>{isAr ? 'توصيل:' : 'Fee:'} <strong style={{ color: 'var(--text-secondary)' }}>{fin.totalFees}</strong></span>
+                          <span>{isAr ? 'صافي التاجر:' : 'Merchant:'} <strong style={{ color: '#059669' }}>{fin.merchantNet}</strong></span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </td>
                 <td>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                     <span className={`badge badge-${shipment.status.toLowerCase().replace(/\s+/g, '')}`}>
@@ -897,7 +950,7 @@ export default function ShipmentsTable({ onNavigate }) {
                 <button onClick={() => setUpdatingTracking(null)} style={{
                   width: 30, height: 30, borderRadius: '50%',
                   border: '1px solid rgba(255,255,255,0.1)',
-                  background: 'rgba(255,255,255,0.04)',
+                  background: 'var(--bg-gradient-2)',
                   color: 'var(--text-secondary)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   cursor: 'pointer', flexShrink: 0,
@@ -1240,6 +1293,46 @@ export default function ShipmentsTable({ onNavigate }) {
                   <option value="المرسل">{isAr ? 'التوصيل على المرسل' : 'Sender Pays Delivery'}</option>
                 </select>
               </div>
+              {/* Live Financial Calculation Preview */}
+              {(() => {
+                const preview = computeShipmentFinancials({
+                  productPrice: createForm.productPrice,
+                  deliveryFee: createForm.deliveryFee,
+                  codFee: createForm.codFee,
+                  deliveryChargeOn: createForm.deliveryChargeOn,
+                  freeService: createForm.freeService,
+                });
+                return (
+                  <div style={{
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    background: 'var(--bg-gradient-2)',
+                    border: '1px solid var(--card-border)',
+                    marginBottom: 12,
+                    fontSize: 12,
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+                    gap: 8,
+                  }}>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>{isAr ? 'قيمة البضاعة' : 'Goods'}</div>
+                      <strong dir="ltr">{preview.productPrice} د.ل</strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>{isAr ? 'التوصيل + COD' : 'Delivery + COD'}</div>
+                      <strong dir="ltr">{preview.totalFees} د.ل ({preview.chargeLabelAr})</strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>{isAr ? 'المطلوب من المستلم' : 'Collect from Receiver'}</div>
+                      <strong style={{ color: 'var(--primary-color)' }} dir="ltr">{preview.collectFromReceiver} د.ل</strong>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>{isAr ? 'صافي مستحق المتجر' : 'Merchant Net'}</div>
+                      <strong style={{ color: '#059669' }} dir="ltr">{preview.merchantNet} د.ل</strong>
+                    </div>
+                  </div>
+                );
+              })()}
               <div style={{ position: 'relative' }}>
                 <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 5 }}>
                   {isAr ? 'التاجر المرتبط' : 'Linked Merchant'}
@@ -1358,7 +1451,7 @@ export default function ShipmentsTable({ onNavigate }) {
             <div style={{
               padding: '18px 26px',
               background: 'linear-gradient(90deg, rgba(20,184,166,0.12) 0%, transparent 70%)',
-              borderBottom: '1px solid rgba(255,255,255,0.07)',
+              borderBottom: '1px solid var(--card-border)',
               borderRadius: '20px 20px 0 0',
               display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
             }}>
@@ -1548,43 +1641,73 @@ export default function ShipmentsTable({ onNavigate }) {
                   ]}
                 />
 
-                {/* Financial — custom with highlighted total */}
-                <div style={{ background: 'var(--glass-bg)', border: '1px solid var(--glass-border)', borderRadius: 14, overflow: 'hidden' }}>
-                  <div style={{ padding: '10px 14px', background: 'rgba(245,158,11,0.08)', borderBottom: '1px solid rgba(245,158,11,0.18)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <IconBox color="var(--accent-orange)">
-                      <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818.879-.698a4.5 4.5 0 0 1 6.75 1.25M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
-                    </IconBox>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-orange)' }}>{isAr ? 'التفاصيل المالية' : 'Financial Breakdown'}</span>
-                  </div>
-                  <div style={{ padding: '4px 14px 10px' }}>
-                    {[
-                      { label: isAr ? 'رسوم التوصيل' : 'Delivery Fee',  value: `${selectedShipment.deliveryFee} د.ل` },
-                      { label: isAr ? 'رسوم COD'      : 'COD Fee',       value: `${selectedShipment.codFee} د.ل` },
-                      { label: isAr ? 'قيمة المنتج'   : 'Product Value', value: `${selectedShipment.productPrice || 0} د.ل` },
-                    ].map((r, i) => (
-                      <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 0', borderBottom: '1px solid var(--glass-border)' }}>
-                        <span style={{ fontSize: 11, color: 'var(--text-tertiary)', fontWeight: 600 }}>{r.label}</span>
-                        <span style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 700 }}>{r.value}</span>
+                {/* Financial — full transparent breakdown for Sender/Receiver paid */}
+                {(() => {
+                  const fin = computeShipmentFinancials(selectedShipment);
+                  return (
+                    <div style={{ background: 'var(--glass-bg)', border: '1px solid var(--glass-border)', borderRadius: 14, overflow: 'hidden' }}>
+                      <div style={{ padding: '10px 14px', background: 'rgba(245,158,11,0.08)', borderBottom: '1px solid rgba(245,158,11,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <IconBox color="var(--accent-orange)">
+                            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818.879-.698a4.5 4.5 0 0 1 6.75 1.25M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+                          </IconBox>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-orange)' }}>{isAr ? 'التفاصيل المالية' : 'Financial Breakdown'}</span>
+                        </div>
+                        <span style={{
+                          fontSize: 10.5, fontWeight: 800, padding: '2px 8px', borderRadius: 6,
+                          background: fin.senderPays ? 'rgba(245,158,11,0.14)' : 'rgba(16,185,129,0.14)',
+                          color: fin.senderPays ? '#D97706' : '#059669',
+                        }}>
+                          {isAr ? `التوصيل: ${fin.chargeLabelAr}` : fin.chargeLabelEn}
+                        </span>
                       </div>
-                    ))}
-                    <div style={{ marginTop: 10, background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)', borderRadius: 10, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 12, color: 'var(--accent-green)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                          <circle cx="12" cy="12" r="10"/>
-                          <path d="M12 6v2m0 8v2M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.5-1.5 2-2.5 2.5S9.5 14 9.5 15.5a2.5 2.5 0 0 0 5 0"/>
-                        </svg>
-                        {isAr ? 'المبلغ المطلوب تحصيله' : 'Total COD'}
-                      </span>
-                      <span style={{ fontSize: 17, color: 'var(--accent-green)', fontWeight: 800 }}>
-                        {selectedShipment.price} د.ل
-                      </span>
+                      <div style={{ padding: '4px 14px 12px' }}>
+                        {[
+                          { label: isAr ? 'قيمة البضاعة / المنتج' : 'Product Value', value: `${fin.productPrice} د.ل` },
+                          { label: isAr ? 'رسوم التوصيل (عمولة المندوب)' : 'Delivery Fee', value: `${fin.deliveryFee} د.ل` },
+                          { label: isAr ? 'رسوم التحصيل (COD - إيراد المكتب)' : 'COD Fee (Office Revenue)', value: `${fin.codFee} د.ل` },
+                          { label: isAr ? 'إجمالي رسوم الخدمة' : 'Total Service Fees', value: `${fin.totalFees} د.ل`, strong: true },
+                          {
+                            label: isAr
+                              ? (fin.senderPays ? 'صافي مستحق المتجر (يُخصم التوصيل من المرسل)' : 'صافي مستحق المتجر (قيمة البضاعة كاملة)')
+                              : 'Merchant Net Due',
+                            value: `${fin.merchantNet} د.ل`,
+                            color: '#059669',
+                            strong: true
+                          },
+                          {
+                            label: isAr ? 'عُهدة السائق / التوريد للمكتب (المحصّل - التوصيل)' : 'Driver Custody Owed',
+                            value: `${fin.driverOwes} د.ل`,
+                            color: 'var(--accent-indigo)',
+                          },
+                        ].map((r, i) => (
+                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--glass-border)' }}>
+                            <span style={{ fontSize: 11, color: r.strong ? 'var(--text-secondary)' : 'var(--text-tertiary)', fontWeight: r.strong ? 700 : 600 }}>{r.label}</span>
+                            <span style={{ fontSize: 13, color: r.color || 'var(--text-primary)', fontWeight: r.strong ? 800 : 700 }} dir="ltr">{r.value}</span>
+                          </div>
+                        ))}
+                        <div style={{ marginTop: 10, background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)', borderRadius: 10, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: 12, color: 'var(--accent-green)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                              <circle cx="12" cy="12" r="10"/>
+                              <path d="M12 6v2m0 8v2M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.5-1.5 2-2.5 2.5S9.5 14 9.5 15.5a2.5 2.5 0 0 0 5 0"/>
+                            </svg>
+                            {isAr
+                              ? (fin.senderPays ? 'المطلوب تحصيله من المستلم (البضاعة فقط)' : 'المطلوب تحصيله من المستلم (البضاعة + الرسوم)')
+                              : 'Collect from Receiver'}
+                          </span>
+                          <span style={{ fontSize: 17, color: 'var(--accent-green)', fontWeight: 800 }} dir="ltr">
+                            {fin.collectFromReceiver} د.ل
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* ROW 3: Options Chips */}
-              <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 14, padding: '14px 16px' }}>
+              <div style={{ background: 'var(--bg-gradient-2)', border: '1px solid var(--card-border)', borderRadius: 12, padding: '14px 16px' }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="3"/>
@@ -1658,7 +1781,7 @@ export default function ShipmentsTable({ onNavigate }) {
               )}
 
               {/* ROW 5: Timeline */}
-              <div style={{ background: 'rgba(255,255,255,0.015)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 14, padding: '16px 18px' }}>
+              <div style={{ background: 'var(--bg-gradient-2)', border: '1px solid var(--card-border)', borderRadius: 12, padding: '16px 18px' }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
@@ -1678,7 +1801,7 @@ export default function ShipmentsTable({ onNavigate }) {
                             border: `2px solid ${isFirst ? 'var(--primary-color)' : 'rgba(255,255,255,0.2)'}`,
                             boxShadow: isFirst ? '0 0 8px var(--primary-color)' : 'none',
                           }} />
-                          {!isLast && <div style={{ width: 1, height: 38, background: 'rgba(255,255,255,0.07)', margin: '4px 0' }} />}
+                          {!isLast && <div style={{ width: 1, height: 38, background: 'var(--card-border)', margin: '4px 0' }} />}
                         </div>
                         <div style={{ flex: 1, paddingBottom: isLast ? 0 : 8 }}>
                           <div style={{ fontSize: 12, fontWeight: isFirst ? 700 : 500, color: isFirst ? 'var(--text-primary)' : 'var(--text-secondary)', lineHeight: 1.4, marginBottom: 3 }}>
@@ -1719,13 +1842,53 @@ export default function ShipmentsTable({ onNavigate }) {
               <input type="text" className="glass-input" placeholder={isAr ? 'هاتف المرسل' : 'Sender Phone'} value={editForm.senderPhone} onChange={e => setEditForm({...editForm, senderPhone: e.target.value})} />
               <input type="text" className="glass-input" placeholder={isAr ? 'اسم المستلم' : 'Receiver Name'} value={editForm.receiverName} onChange={e => setEditForm({...editForm, receiverName: e.target.value})} />
               <input type="text" className="glass-input" placeholder={isAr ? 'هاتف المستلم' : 'Receiver Phone'} value={editForm.receiverPhone} onChange={e => setEditForm({...editForm, receiverPhone: e.target.value})} />
-              <div className="flex gap-2">
-                <input type="number" className="glass-input flex-1" placeholder={isAr ? 'السعر الكلي' : 'Total Price'} value={editForm.price} onChange={e => setEditForm({...editForm, price: e.target.value})} />
-                <input type="number" className="glass-input flex-1" placeholder={isAr ? 'رسوم التوصيل' : 'Delivery Fee'} value={editForm.deliveryFee} onChange={e => setEditForm({...editForm, deliveryFee: e.target.value})} />
-                <input type="number" className="glass-input flex-1" placeholder={isAr ? 'رسوم COD' : 'COD Fee'} value={editForm.codFee} onChange={e => setEditForm({...editForm, codFee: e.target.value})} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>
+                    {isAr ? 'قيمة البضاعة' : 'Product Price'}
+                  </label>
+                  <input type="number" className="glass-input" value={editForm.productPrice} onChange={e => setEditForm({...editForm, productPrice: e.target.value})} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>
+                    {isAr ? 'رسوم التوصيل' : 'Delivery Fee'}
+                  </label>
+                  <input type="number" className="glass-input" value={editForm.deliveryFee} onChange={e => setEditForm({...editForm, deliveryFee: e.target.value})} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>
+                    {isAr ? 'رسوم COD' : 'COD Fee'}
+                  </label>
+                  <input type="number" className="glass-input" value={editForm.codFee} onChange={e => setEditForm({...editForm, codFee: e.target.value})} />
+                </div>
               </div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <select className="glass-input" style={{ flex: 1 }} value={editForm.deliveryChargeOn || 'المستلم'} onChange={e => setEditForm({...editForm, deliveryChargeOn: e.target.value})}>
+                  <option value="المستلم">{isAr ? 'التوصيل على المستلم' : 'Receiver Pays'}</option>
+                  <option value="المرسل">{isAr ? 'التوصيل على المرسل' : 'Sender Pays'}</option>
+                </select>
+                <label style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={!!editForm.freeService} onChange={e => setEditForm({...editForm, freeService: e.target.checked})} />
+                  {isAr ? 'خالص خدمات' : 'Free Service'}
+                </label>
+              </div>
+              {(() => {
+                const eFin = computeShipmentFinancials({
+                  productPrice: editForm.productPrice,
+                  deliveryFee: editForm.deliveryFee,
+                  codFee: editForm.codFee,
+                  deliveryChargeOn: editForm.deliveryChargeOn,
+                  freeService: editForm.freeService,
+                });
+                return (
+                  <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--bg-gradient-2)', border: '1px solid var(--card-border)', fontSize: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <span>{isAr ? 'المطلوب من المستلم:' : 'Collect:'} <strong dir="ltr">{eFin.collectFromReceiver} د.ل</strong></span>
+                    <span>{isAr ? 'صافي المتجر:' : 'Merchant Net:'} <strong style={{ color: '#059669' }} dir="ltr">{eFin.merchantNet} د.ل</strong></span>
+                  </div>
+                );
+              })()}
               <div className="flex justify-end gap-3 mt-2">
-                <button type="button" onClick={() => setShowEdit(false)} className="px-4 py-2 rounded-lg font-bold" style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--text-secondary)' }}>
+                <button type="button" onClick={() => setShowEdit(false)} className="px-4 py-2 rounded-lg font-bold" style={{ background: 'var(--bg-gradient-2)', border: '1px solid var(--card-border)', color: 'var(--text-secondary)' }}>
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button type="submit" className="px-4 py-2 rounded-lg font-bold" style={{ background: 'var(--primary-color)', color: '#FFF' }}>
@@ -1793,10 +1956,36 @@ export default function ShipmentsTable({ onNavigate }) {
               </div>
             </div>
 
-            {/* TOTAL ONLY */}
-            <div className="wb-total-box">
-              المبلغ الإجمالي المطلوب تحصيله: {selectedShipment.price} د.ل
-            </div>
+            {/* FINANCIAL BREAKDOWN */}
+            {(() => {
+              const fin = computeShipmentFinancials(selectedShipment);
+              return (
+                <>
+                  <div className="wb-section">
+                    <div className="wb-section-title">تفاصيل القيمة ورسوم التوصيل</div>
+                    <div className="wb-section-content">
+                      <div className="wb-row"><span>قيمة البضاعة</span><strong dir="ltr">{fin.productPrice} د.ل</strong></div>
+                      <div className="wb-row"><span>رسوم التوصيل</span><strong dir="ltr">{fin.deliveryFee} د.ل</strong></div>
+                      {fin.codFee > 0 && (
+                        <div className="wb-row"><span>رسوم التحصيل (COD)</span><strong dir="ltr">{fin.codFee} د.ل</strong></div>
+                      )}
+                      <div className="wb-row"><span>التوصيل على حساب</span><strong>{fin.chargeLabelAr}</strong></div>
+                    </div>
+                  </div>
+
+                  <div className="wb-total-box" style={{ fontSize: 15 }}>
+                    <div>
+                      {fin.isFreeService
+                        ? 'شحنة خالصة الخدمات — لا يوجد تحصيل نقدي'
+                        : fin.senderPays
+                          ? 'المطلوب تحصيله من المستلم (قيمة البضاعة فقط)'
+                          : 'المطلوب تحصيله من المستلم (شامل التوصيل)'}
+                    </div>
+                    <div style={{ fontSize: 22, marginTop: 4 }} dir="ltr">{fin.collectFromReceiver} د.ل</div>
+                  </div>
+                </>
+              );
+            })()}
 
             {/* BARCODE */}
             <div className="wb-barcode">
@@ -1834,37 +2023,54 @@ export default function ShipmentsTable({ onNavigate }) {
             <table className="print-table">
               <thead>
                 <tr>
-                  <th style={{ width: '40px', textAlign: 'center' }}>
-                    <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ display: 'inline-block' }}>
-                      <polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                    </svg>
-                  </th>
+                  <th style={{ width: '32px', textAlign: 'center' }}>#</th>
                   <th>رقم التتبع</th>
                   <th>المرسل</th>
                   <th>المستلم</th>
-                  <th>هاتف المستلم</th>
+                  <th>الهاتف</th>
                   <th>المدينة</th>
-                  <th>المبلغ</th>
+                  <th>البضاعة</th>
+                  <th>التوصيل</th>
+                  <th>الدفع على</th>
+                  <th>المحصّل</th>
                   <th>التوقيع</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredShipments.filter(s => selectedForBulk.includes(s.trackingNumber)).map(s => (
-                  <tr key={s.trackingNumber}>
-                    <td style={{ textAlign: 'center' }}>
-                      <div style={{ width: '16px', height: '16px', border: '1px solid #333', display: 'inline-block' }}></div>
-                    </td>
-                    <td>{s.trackingNumber}</td>
-                    <td>{s.senderName}</td>
-                    <td>{s.receiverName}</td>
-                    <td dir="ltr">{s.receiverPhone}</td>
-                    <td>{s.receiverCity}</td>
-                    <td>{s.price} د.ل</td>
-                    <td></td>
-                  </tr>
-                ))}
+                {filteredShipments.filter(s => selectedForBulk.includes(s.trackingNumber)).map((s, idx) => {
+                  const fin = computeShipmentFinancials(s);
+                  return (
+                    <tr key={s.trackingNumber}>
+                      <td style={{ textAlign: 'center' }}>{idx + 1}</td>
+                      <td dir="ltr" style={{ fontFamily: 'monospace' }}>{s.trackingNumber}</td>
+                      <td>{s.senderName}</td>
+                      <td>{s.receiverName}</td>
+                      <td dir="ltr">{s.receiverPhone}</td>
+                      <td>{s.receiverCity}</td>
+                      <td dir="ltr">{fin.productPrice} د.ل</td>
+                      <td dir="ltr">{fin.totalFees} د.ل</td>
+                      <td><strong>{fin.chargeLabelAr}</strong></td>
+                      <td dir="ltr" style={{ fontWeight: 800 }}>{fin.collectFromReceiver} د.ل</td>
+                      <td style={{ width: '65px' }}></td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+            {(() => {
+              const rows = filteredShipments.filter(s => selectedForBulk.includes(s.trackingNumber)).map(computeShipmentFinancials);
+              const sumGoods = rows.reduce((a, r) => a + r.productPrice, 0);
+              const sumFees = rows.reduce((a, r) => a + r.totalFees, 0);
+              const sumCollect = rows.reduce((a, r) => a + r.collectFromReceiver, 0);
+              return (
+                <div className="cp-print-summary-strip">
+                  <div><span>عدد الشحنات:</span> <strong>{rows.length}</strong></div>
+                  <div><span>إجمالي البضاعة:</span> <strong dir="ltr">{sumGoods} د.ل</strong></div>
+                  <div><span>إجمالي التوصيل + COD:</span> <strong dir="ltr">{sumFees} د.ل</strong></div>
+                  <div style={{ color: '#0D7847' }}><span>إجمالي المطلوب تحصيله:</span> <strong dir="ltr">{sumCollect} د.ل</strong></div>
+                </div>
+              );
+            })()}
 
             <div className="print-footer-signatures">
               <div className="print-signature-box">

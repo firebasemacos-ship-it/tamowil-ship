@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { CORE_TRIP_STATUSES, getCoreTripStatusMeta } from '@/services/tripsService';
+import { computeShipmentFinancials } from '@/services/mockData';
 import { PrintPortal, PrintHeader } from './PrintPortal';
 
 const Svg = ({ children, size = 16, ...p }) => (
@@ -179,7 +180,7 @@ export default function TripsManager({ onNavigate }) {
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: '16px',
-          background: 'linear-gradient(135deg, rgba(99,102,241,0.12), rgba(16,185,129,0.06))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(99,102,241,0.28)',
         }}
       >
@@ -660,37 +661,55 @@ export default function TripsManager({ onNavigate }) {
             <table className="print-table" style={{ marginTop: '14px' }}>
               <thead>
                 <tr>
-                  <th style={{ width: '34px', textAlign: 'center' }}>#</th>
+                  <th style={{ width: '32px', textAlign: 'center' }}>#</th>
                   <th>رقم التتبع</th>
                   <th>المرسل</th>
                   <th>المستلم</th>
-                  <th>هاتف المستلم</th>
+                  <th>الهاتف</th>
                   <th>المدينة</th>
-                  <th>القيمة</th>
+                  <th>البضاعة</th>
+                  <th>التوصيل</th>
+                  <th>الدفع على</th>
+                  <th>المحصّل</th>
                   <th>التوقيع</th>
                 </tr>
               </thead>
               <tbody>
-                {printTripPayload.shipments.map((s, idx) => (
-                  <tr key={s.trackingNumber}>
-                    <td style={{ textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }} dir="ltr">{s.trackingNumber}</td>
-                    <td>{s.senderName}</td>
-                    <td style={{ fontWeight: 700 }}>{s.receiverName}</td>
-                    <td dir="ltr">{s.receiverPhone}</td>
-                    <td>{s.receiverCity}</td>
-                    <td style={{ fontWeight: 800 }} dir="ltr">{Number(s.price || 0).toLocaleString('ar-LY')} د.ل</td>
-                    <td style={{ width: '75px' }}></td>
-                  </tr>
-                ))}
+                {printTripPayload.shipments.map((s, idx) => {
+                  const fin = computeShipmentFinancials(s);
+                  return (
+                    <tr key={s.trackingNumber}>
+                      <td style={{ textAlign: 'center', fontWeight: 700 }}>{idx + 1}</td>
+                      <td style={{ fontFamily: 'monospace', fontWeight: 700 }} dir="ltr">{s.trackingNumber}</td>
+                      <td>{s.senderName}</td>
+                      <td style={{ fontWeight: 700 }}>{s.receiverName}</td>
+                      <td dir="ltr">{s.receiverPhone}</td>
+                      <td>{s.receiverCity}</td>
+                      <td dir="ltr">{fin.productPrice.toLocaleString('ar-LY')} د.ل</td>
+                      <td dir="ltr">{fin.totalFees.toLocaleString('ar-LY')} د.ل</td>
+                      <td style={{ fontWeight: 700 }}>{fin.chargeLabelAr}</td>
+                      <td style={{ fontWeight: 800 }} dir="ltr">{fin.collectFromReceiver.toLocaleString('ar-LY')} د.ل</td>
+                      <td style={{ width: '64px' }}></td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
 
-            <div className="cp-print-summary-strip">
-              <div><span>إجمالي الشحنات:</span> <strong>{printTripPayload.shipmentsCount}</strong></div>
-              <div><span>نوع الرحلة:</span> <strong>{printTripPayload.assignmentType === 'branch' ? 'رحلة فرع' : 'رحلة مندوب'}</strong></div>
-              <div style={{ color: '#0D7847' }}><span>الإجمالي الكلي للقيم:</span> <strong dir="ltr">{fmt(printTripPayload.totalCod)}</strong></div>
-            </div>
+            {(() => {
+              const finRows = printTripPayload.shipments.map(computeShipmentFinancials);
+              const totalGoods = finRows.reduce((a, r) => a + r.productPrice, 0);
+              const totalFees = finRows.reduce((a, r) => a + r.totalFees, 0);
+              const totalCollect = finRows.reduce((a, r) => a + r.collectFromReceiver, 0);
+              return (
+                <div className="cp-print-summary-strip">
+                  <div><span>إجمالي الشحنات:</span> <strong>{printTripPayload.shipmentsCount}</strong></div>
+                  <div><span>إجمالي البضاعة:</span> <strong dir="ltr">{fmt(totalGoods)}</strong></div>
+                  <div><span>إجمالي التوصيل + COD:</span> <strong dir="ltr">{fmt(totalFees)}</strong></div>
+                  <div style={{ color: '#0D7847' }}><span>إجمالي المطلوب تحصيله:</span> <strong dir="ltr">{fmt(totalCollect)}</strong></div>
+                </div>
+              );
+            })()}
 
             {printTripPayload.notes && (
               <div style={{ marginTop: '10px', padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '12px' }}>

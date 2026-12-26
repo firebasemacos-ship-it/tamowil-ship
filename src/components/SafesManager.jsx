@@ -216,7 +216,7 @@ export default function SafesManager() {
         <div className="glass-panel" style={{
           padding: '20px 24px', borderRadius: '20px',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px',
-          background: 'linear-gradient(135deg, rgba(16,185,129,0.08), rgba(99,102,241,0.04))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(16,185,129,0.2)'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -283,7 +283,7 @@ export default function SafesManager() {
           </div>
           <div className="glass-card" style={{
             padding: '18px 20px', borderRadius: '18px',
-            background: 'linear-gradient(135deg, rgba(16,185,129,0.12), rgba(5,150,105,0.03))',
+            background: 'var(--card-bg)',
             border: '1px solid rgba(16,185,129,0.3)'
           }}>
             <div style={{ fontSize: '11px', color: '#10B981', fontWeight: 900 }}>{isAr ? 'الرصيد الصافي الحالي (السيولة)' : 'Current Net Liquidity'}</div>
@@ -432,7 +432,7 @@ export default function SafesManager() {
       <div className="glass-panel" style={{
         padding: '24px 28px', borderRadius: '24px',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px',
-        background: 'linear-gradient(135deg, rgba(6,182,212,0.08), rgba(16,185,129,0.04))',
+        background: 'var(--card-bg)',
         border: '1px solid rgba(6,182,212,0.2)',
         boxShadow: '0 8px 32px rgba(0,0,0,0.08)'
       }}>
@@ -506,7 +506,7 @@ export default function SafesManager() {
         {/* Total Safes Liquidity */}
         <div className="glass-card" style={{
           padding: '20px 22px', borderRadius: '20px',
-          background: 'linear-gradient(135deg, rgba(6,182,212,0.12), rgba(6,182,212,0.03))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(6,182,212,0.25)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -526,7 +526,7 @@ export default function SafesManager() {
         {/* Main Center Safe Balance */}
         <div className="glass-card" style={{
           padding: '20px 22px', borderRadius: '20px',
-          background: 'linear-gradient(135deg, rgba(16,185,129,0.12), rgba(16,185,129,0.03))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(16,185,129,0.25)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -546,7 +546,7 @@ export default function SafesManager() {
         {/* Driver Custody Field Safe Balance */}
         <div className="glass-card" style={{
           padding: '20px 22px', borderRadius: '20px',
-          background: 'linear-gradient(135deg, rgba(251,191,36,0.12), rgba(251,191,36,0.03))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(251,191,36,0.25)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -568,7 +568,7 @@ export default function SafesManager() {
         {/* Total Safe Transactions Log Count */}
         <div className="glass-card" style={{
           padding: '20px 22px', borderRadius: '20px',
-          background: 'linear-gradient(135deg, rgba(99,102,241,0.12), rgba(99,102,241,0.03))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(99,102,241,0.25)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -608,7 +608,7 @@ export default function SafesManager() {
                 borderRadius: '24px', border: `1px solid ${isMain ? 'rgba(16,185,129,0.35)' : 'var(--card-border)'}`,
                 padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px',
                 background: isMain
-                  ? 'linear-gradient(135deg, rgba(16,185,129,0.08), rgba(0,0,0,0.02))'
+                  ? 'var(--card-bg)'
                   : 'var(--glass-bg)',
                 boxShadow: isMain ? '0 8px 24px rgba(16,185,129,0.12)' : 'none',
                 position: 'relative'
@@ -644,7 +644,7 @@ export default function SafesManager() {
                 <div style={{
                   background: 'rgba(0,0,0,0.15)', borderRadius: '16px', padding: '16px 20px',
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  border: '1px solid rgba(255,255,255,0.05)'
+                  border: '1px solid var(--card-border)'
                 }}>
                   <div>
                     <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', marginBottom: '2px' }}>{isAr ? 'السيولة المتاحة' : 'Available Balance'}</div>

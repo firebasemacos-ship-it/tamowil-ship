@@ -107,7 +107,7 @@ export default function TicketsList() {
                 style={{
                   borderLeft: activeTicket && activeTicket.id === ticket.id ? '4px solid var(--primary-color)' : '1px solid var(--card-border)',
                   borderRight: activeTicket && activeTicket.id === ticket.id ? '4px solid var(--primary-color)' : '1px solid var(--card-border)',
-                  backgroundColor: activeTicket && activeTicket.id === ticket.id ? 'rgba(255,255,255,0.06)' : 'var(--card-bg)'
+                  backgroundColor: activeTicket && activeTicket.id === ticket.id ? 'var(--surface-hover)' : 'var(--card-bg)'
                 }}
               >
                 <div className="flex justify-between items-center" style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -176,7 +176,7 @@ export default function TicketsList() {
                 {/* Merchant Original Message */}
                 <div 
                   className="p-4 rounded-xl border flex flex-col gap-2"
-                  style={{ backgroundColor: 'rgba(255,255,255,0.01)', borderColor: 'var(--glass-border)' }}
+                  style={{ backgroundColor: 'var(--bg-gradient-2)', borderColor: 'var(--card-border)' }}
                 >
                   <div className="flex justify-between text-[10px]" style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-tertiary)' }}>
                     <span className="font-bold">{activeTicket.userStore}</span>
@@ -193,7 +193,7 @@ export default function TicketsList() {
                     key={idx}
                     className="p-4 rounded-xl border flex flex-col gap-2"
                     style={{
-                      backgroundColor: reply.sender.includes('Admin') ? 'rgba(16,185,129,0.04)' : 'rgba(255,255,255,0.01)',
+                      backgroundColor: reply.sender.includes('Admin') ? 'rgba(16,185,129,0.08)' : 'var(--bg-gradient-2)',
                       borderColor: reply.sender.includes('Admin') ? 'var(--primary-color)' : 'var(--glass-border)',
                       alignSelf: reply.sender.includes('Admin') ? 'flex-end' : 'flex-start',
                       width: '90%'

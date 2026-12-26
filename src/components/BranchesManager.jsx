@@ -252,7 +252,7 @@ export default function BranchesManager() {
         <div className="glass-panel" style={{
           padding: '22px 26px', borderRadius: '22px',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px',
-          background: 'linear-gradient(135deg, rgba(99,102,241,0.12), rgba(16,185,129,0.06))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(99,102,241,0.3)'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
@@ -964,7 +964,7 @@ export default function BranchesManager() {
       <div className="glass-panel" style={{
         padding: '24px 28px', borderRadius: '24px',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px',
-        background: 'linear-gradient(135deg, rgba(99,102,241,0.12), rgba(16,185,129,0.05))',
+        background: 'var(--card-bg)',
         border: '1px solid rgba(99,102,241,0.25)'
       }}>
         <div>

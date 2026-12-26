@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import * as db from '@/services/mockData';
 import * as partnerDb from '@/services/partnerService';
 import * as tripsDb from '@/services/tripsService';
@@ -172,8 +172,13 @@ export function AppProvider({ children }) {
     settlements: []
   });
 
+  const isFetchingRef = useRef(false);
+  const realtimeTimerRef = useRef(null);
+
   // Load all Supabase data
   const refreshAllData = async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     try {
       const [
         branchesData,
@@ -227,54 +232,87 @@ export function AppProvider({ children }) {
     } catch (e) {
       console.error('Error refreshing data from Supabase:', e);
     } finally {
+      isFetchingRef.current = false;
       setLoading(false);
     }
+  };
+
+  // Targeted refresh: fetches ONLY the requested domains instead of all 15 tables
+  const refreshScopes = async (scopes = []) => {
+    if (!Array.isArray(scopes) || scopes.length === 0) return;
+    const tasks = [];
+    const set = new Set(scopes);
+    if (set.has('branches')) tasks.push(db.getBranches().then(setBranches));
+    if (set.has('shipments')) tasks.push(db.getShipments().then(setShipmentsList));
+    if (set.has('merchants')) tasks.push(db.getUsers().then(setMerchants));
+    if (set.has('payouts')) tasks.push(db.getPayoutRequests().then(setPayoutRequests));
+    if (set.has('txLog')) tasks.push(db.getTransactionLog().then(setTransactionLog));
+    if (set.has('drivers')) tasks.push(db.getDrivers().then(setDrivers));
+    if (set.has('settlements')) tasks.push(db.getDriverSettlements().then(setDriverSettlements));
+    if (set.has('pricing')) tasks.push(db.getCityPricing().then(setCityPricing));
+    if (set.has('tickets')) tasks.push(db.getTickets().then(setTickets));
+    if (set.has('stats')) tasks.push(db.getDashboardStats().then(setDashboardStats));
+    if (set.has('employees')) tasks.push(db.getEmployees().then(setEmployees));
+    if (set.has('safes')) {
+      tasks.push(db.getSafes().then(setSafes));
+      tasks.push(db.getSafeTransactions().then(setSafeTransactions));
+    }
+    if (set.has('partners')) {
+      tasks.push(partnerDb.getPartnersBundle(true).then(d => { if (d) setPartnersBundle(d); }));
+    }
+    if (set.has('coreTrips')) {
+      tasks.push(tripsDb.getCoreTrips().then(d => { if (Array.isArray(d)) setCoreTrips(d); }));
+    }
+    await Promise.allSettled(tasks);
   };
 
   useEffect(() => {
     refreshAllData();
     const safetyTimer = setTimeout(() => setLoading(false), 1500);
 
-    // Setup Supabase Realtime Subscription + High-Speed Hybrid Polling
-    const fetchSoft = async () => {
-      try {
-        const [
-          branchesData, shipmentsData, merchantsData, payoutsData, txLogData,
-          driversData, settlementsData, pricingData, ticketsData, statsData, safesData, safeTxsData, partnersData, coreTripsData
-        ] = await Promise.all([
-          db.getBranches(), db.getShipments(), db.getUsers(), db.getPayoutRequests(), db.getTransactionLog(),
-          db.getDrivers(), db.getDriverSettlements(), db.getCityPricing(), db.getTickets(), db.getDashboardStats(),
-          db.getSafes(), db.getSafeTransactions(), partnerDb.getPartnersBundle(false), tripsDb.getCoreTrips()
-        ]);
-        setBranches(branchesData);
-        setShipmentsList(shipmentsData);
-        setMerchants(merchantsData);
-        setPayoutRequests(payoutsData);
-        setTransactionLog(txLogData);
-        setDrivers(driversData);
-        setDriverSettlements(settlementsData);
-        setCityPricing(pricingData);
-        setTickets(ticketsData);
-        setDashboardStats(statsData);
-        setSafes(safesData);
-        setSafeTransactions(safeTxsData);
-        if (partnersData) setPartnersBundle(partnersData);
-        if (Array.isArray(coreTripsData)) setCoreTrips(coreTripsData);
-      } catch (e) {
-        console.error('Error refreshing realtime data:', e);
-      }
+    // Debounced realtime sync (prevents request storms when multiple rows change)
+    const scheduleSoftRefresh = (scopes) => {
+      if (realtimeTimerRef.current) clearTimeout(realtimeTimerRef.current);
+      realtimeTimerRef.current = setTimeout(async () => {
+        if (isFetchingRef.current) return;
+        isFetchingRef.current = true;
+        try {
+          if (scopes && scopes.length > 0) {
+            await refreshScopes(scopes);
+          } else {
+            await refreshScopes(['shipments', 'merchants', 'drivers', 'safes', 'txLog', 'payouts', 'coreTrips', 'partners']);
+          }
+        } catch (e) {
+          console.error('Error refreshing realtime data:', e);
+        } finally {
+          isFetchingRef.current = false;
+        }
+      }, 450);
     };
 
     const channel = supabase.channel('schema-db-changes')
       .on('postgres_changes', { event: '*', schema: 'public' }, (payload) => {
-        fetchSoft();
+        const tbl = payload?.table || '';
+        if (tbl === 'shipments' || tbl === 'shipment_history') scheduleSoftRefresh(['shipments', 'coreTrips']);
+        else if (tbl === 'merchants') scheduleSoftRefresh(['merchants']);
+        else if (tbl === 'drivers' || tbl === 'driver_settlements') scheduleSoftRefresh(['drivers', 'settlements']);
+        else if (tbl === 'safes' || tbl === 'safe_transactions' || tbl === 'transactions') scheduleSoftRefresh(['safes', 'txLog']);
+        else if (tbl === 'payout_requests') scheduleSoftRefresh(['payouts', 'merchants']);
+        else if (tbl === 'core_trips') scheduleSoftRefresh(['coreTrips', 'shipments']);
+        else if (tbl.startsWith('partner_')) scheduleSoftRefresh(['partners']);
+        else scheduleSoftRefresh();
       })
       .subscribe();
 
-    // 1-second high-speed hybrid polling loop for instant synchronization
-    const pollInterval = setInterval(fetchSoft, 1000);
+    // Gentle 30-second fallback polling ONLY when the tab is visible (replaces heavy 1s polling)
+    const pollInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        scheduleSoftRefresh();
+      }
+    }, 30000);
 
     return () => {
+      if (realtimeTimerRef.current) clearTimeout(realtimeTimerRef.current);
       supabase.removeChannel(channel);
       clearInterval(pollInterval);
     };
@@ -292,37 +330,132 @@ export function AppProvider({ children }) {
     localStorage.setItem('admin_lang', newLang);
   };
 
-  // Wrapper actions that call Supabase and then refresh the local state silently for instant reflection
-  const wrapAction = (actionFn) => async (...args) => {
+  // Wrapper actions: calls Supabase then runs a TARGETED refresh instead of refetching all 15 tables
+  const wrapAction = (actionFn, scopes = ['shipments', 'merchants', 'drivers', 'safes', 'txLog', 'payouts', 'settlements', 'pricing', 'tickets', 'stats', 'employees', 'branches', 'partners', 'coreTrips']) => async (...args) => {
     try {
       const actionResult = await actionFn(...args);
-      const [
-        branchesData, shipmentsData, merchantsData, payoutsData, txLogData,
-        driversData, settlementsData, pricingData, ticketsData, statsData, employeesData,
-        safesData, safeTxsData, partnersData, coreTripsData
-      ] = await Promise.all([
-        db.getBranches(), db.getShipments(), db.getUsers(), db.getPayoutRequests(), db.getTransactionLog(),
-        db.getDrivers(), db.getDriverSettlements(), db.getCityPricing(), db.getTickets(), db.getDashboardStats(), db.getEmployees(),
-        db.getSafes(), db.getSafeTransactions(), partnerDb.getPartnersBundle(true), tripsDb.getCoreTrips()
-      ]);
-      setBranches(branchesData);
-      setShipmentsList(shipmentsData);
-      setMerchants(merchantsData);
-      setPayoutRequests(payoutsData);
-      setTransactionLog(txLogData);
-      setDrivers(driversData);
-      setDriverSettlements(settlementsData);
-      setCityPricing(pricingData);
-      setTickets(ticketsData);
-      setDashboardStats(statsData);
-      setEmployees(employeesData);
-      setSafes(safesData);
-      setSafeTransactions(safeTxsData);
-      if (partnersData) setPartnersBundle(partnersData);
-      if (Array.isArray(coreTripsData)) setCoreTrips(coreTripsData);
+      await refreshScopes(scopes);
       return actionResult;
     } catch (e) {
       console.error('Error executing action:', e);
+      throw e;
+    }
+  };
+
+  // Optimistic Shipment Status Update (0ms UI reflection + rollback on error)
+  const optimisticUpdateShipmentStatus = async (trackingNumber, newStatus, location, detailsAr, detailsEn) => {
+    const prevList = shipmentsList;
+    setShipmentsList((curr) =>
+      curr.map((s) => (s.trackingNumber === trackingNumber ? { ...s, status: newStatus } : s))
+    );
+    try {
+      const res = await db.updateShipmentStatus(trackingNumber, newStatus, location, detailsAr, detailsEn);
+      if (newStatus === 'Delivered' || newStatus === 'تم التسليم') {
+        await refreshScopes(['shipments', 'merchants', 'drivers', 'safes', 'txLog']);
+      } else {
+        await refreshScopes(['shipments']);
+      }
+      return res;
+    } catch (e) {
+      setShipmentsList(prevList);
+      console.error('optimisticUpdateShipmentStatus error:', e);
+      throw e;
+    }
+  };
+
+  // Fast Bulk Status Update (0ms local update, parallel chunks, ONE targeted refresh)
+  const bulkUpdateShipmentStatuses = async (trackingNumbers = [], newStatus, location, detailsAr, detailsEn) => {
+    const targets = [...new Set(trackingNumbers.filter(Boolean))];
+    if (targets.length === 0 || !newStatus) return { updatedCount: 0 };
+    const prevList = shipmentsList;
+    const targetSet = new Set(targets);
+    setShipmentsList((curr) =>
+      curr.map((s) => (targetSet.has(s.trackingNumber) ? { ...s, status: newStatus } : s))
+    );
+    let updatedCount = 0;
+    const chunkSize = 5;
+    try {
+      for (let i = 0; i < targets.length; i += chunkSize) {
+        const chunk = targets.slice(i, i + chunkSize);
+        const results = await Promise.allSettled(
+          chunk.map((trk) => db.updateShipmentStatus(trk, newStatus, location, detailsAr, detailsEn))
+        );
+        updatedCount += results.filter((r) => r.status === 'fulfilled').length;
+      }
+      if (newStatus === 'Delivered' || newStatus === 'تم التسليم') {
+        await refreshScopes(['shipments', 'merchants', 'drivers', 'safes', 'txLog']);
+      } else {
+        await refreshScopes(['shipments']);
+      }
+      return { updatedCount };
+    } catch (e) {
+      setShipmentsList(prevList);
+      console.error('bulkUpdateShipmentStatuses error:', e);
+      throw e;
+    }
+  };
+
+  const optimisticEditShipment = async (trackingNumber, updatedData) => {
+    const prevList = shipmentsList;
+    setShipmentsList((curr) =>
+      curr.map((s) => (s.trackingNumber === trackingNumber ? { ...s, ...updatedData } : s))
+    );
+    try {
+      const res = await db.editShipment(trackingNumber, updatedData);
+      await refreshScopes(['shipments', 'merchants', 'drivers']);
+      return res;
+    } catch (e) {
+      setShipmentsList(prevList);
+      throw e;
+    }
+  };
+
+  const optimisticDeleteShipment = async (trackingNumber) => {
+    const prevList = shipmentsList;
+    setShipmentsList((curr) => curr.filter((s) => s.trackingNumber !== trackingNumber));
+    try {
+      const res = await db.deleteShipment(trackingNumber);
+      await refreshScopes(['shipments', 'coreTrips']);
+      return res;
+    } catch (e) {
+      setShipmentsList(prevList);
+      throw e;
+    }
+  };
+
+  const optimisticRecordWaybillPrinted = async (trackingNumber) => {
+    setShipmentsList((curr) =>
+      curr.map((s) => (s.trackingNumber === trackingNumber ? { ...s, status: 'Printed' } : s))
+    );
+    try {
+      await db.recordWaybillPrinted(trackingNumber);
+    } catch (e) {
+      console.error('recordWaybillPrinted error:', e);
+    }
+  };
+
+  const optimisticToggleMerchantVerification = async (id) => {
+    const prev = merchants;
+    setMerchants((curr) => curr.map((m) => (m.id === id ? { ...m, verified: !m.verified } : m)));
+    try {
+      const res = await db.toggleUserVerification(id);
+      await refreshScopes(['merchants']);
+      return res;
+    } catch (e) {
+      setMerchants(prev);
+      throw e;
+    }
+  };
+
+  const optimisticUpdateCoreTripStatus = async (tripId, newStatus) => {
+    const prev = coreTrips;
+    setCoreTrips((curr) => curr.map((t) => (t.id === tripId ? { ...t, status: newStatus } : t)));
+    try {
+      const res = await tripsDb.updateCoreTripStatus(tripId, newStatus);
+      await refreshScopes(['coreTrips']);
+      return res;
+    } catch (e) {
+      setCoreTrips(prev);
       throw e;
     }
   };
@@ -509,73 +642,74 @@ export function AppProvider({ children }) {
       dashboardStats: computedStats,
       refreshAllData,
 
-      // Global App Actions (Automatically Branch-Scoped)
+      // Global App Actions (Automatically Branch-Scoped + Targeted/Optimistic Updates)
       addShipment: wrapAction((data) => db.addShipment({
         ...data,
         branchId: data.branchId || effectiveBranchId,
         senderCity: data.senderCity || activeBranchObj?.city || 'طرابلس'
-      })),
-      editShipment: wrapAction(db.editShipment),
-      deleteShipment: wrapAction(db.deleteShipment),
-      updateShipmentStatus: wrapAction(db.updateShipmentStatus),
-      assignDriverToShipment: wrapAction(db.assignDriverToShipment),
-      assignBranchToShipment: wrapAction(tripsDb.assignBranchToShipment),
+      }), ['shipments']),
+      editShipment: optimisticEditShipment,
+      deleteShipment: optimisticDeleteShipment,
+      updateShipmentStatus: optimisticUpdateShipmentStatus,
+      bulkUpdateShipmentStatuses,
+      assignDriverToShipment: wrapAction(db.assignDriverToShipment, ['shipments', 'drivers']),
+      assignBranchToShipment: wrapAction(tripsDb.assignBranchToShipment, ['shipments', 'coreTrips']),
       coreTrips: scopedCoreTrips,
       allCoreTrips: coreTrips,
       bulkAssignAndCreateTrip: wrapAction((payload) => tripsDb.bulkAssignAndCreateTrip({
         ...payload,
         sourceBranchId: payload.sourceBranchId || effectiveBranchId,
         actor: currentUser?.name || 'المدير العام'
-      })),
-      updateCoreTripStatus: wrapAction(tripsDb.updateCoreTripStatus),
-      recordWaybillPrinted: wrapAction(db.recordWaybillPrinted),
+      }), ['shipments', 'coreTrips', 'drivers']),
+      updateCoreTripStatus: optimisticUpdateCoreTripStatus,
+      recordWaybillPrinted: optimisticRecordWaybillPrinted,
       addMerchant: wrapAction((data) => db.addMerchant({
         ...data,
         branchId: data.branchId || effectiveBranchId
-      })),
+      }), ['merchants']),
       inspectMerchantRelations: db.inspectMerchantRelations,
-      deleteMerchant: wrapAction(db.deleteMerchant),
-      toggleUserVerification: wrapAction(db.toggleUserVerification),
+      deleteMerchant: wrapAction(db.deleteMerchant, ['merchants']),
+      toggleUserVerification: optimisticToggleMerchantVerification,
       approvePayoutRequest: wrapAction((id, safeId) => {
         const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
         const resolvedSafe = (safeId && (effectiveBranchId === 'MAIN' || safeId !== 'SAFE-001')) ? safeId : defaultSafe;
         return db.approvePayoutRequest(id, resolvedSafe);
-      }),
-      rejectPayoutRequest: wrapAction(db.rejectPayoutRequest),
+      }, ['payouts', 'merchants', 'safes', 'txLog']),
+      rejectPayoutRequest: wrapAction(db.rejectPayoutRequest, ['payouts']),
       manualCredit: wrapAction((merchantId, amount, description, type = 'payout', safeId) => {
         const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
         const resolvedSafe = (safeId && (effectiveBranchId === 'MAIN' || safeId !== 'SAFE-001')) ? safeId : defaultSafe;
         return db.manualCredit(merchantId, amount, description, type, resolvedSafe);
-      }),
+      }, ['merchants', 'safes', 'txLog']),
       addDriver: wrapAction((data) => db.addDriver({
         ...data,
         branchId: data.branchId || effectiveBranchId,
         zone: data.zone || activeBranchObj?.city || 'طرابلس'
-      })),
-      editDriver: wrapAction(db.editDriver),
-      deleteDriver: wrapAction(db.deleteDriver),
-      toggleDriverStatus: wrapAction(db.toggleDriverStatus),
+      }), ['drivers']),
+      editDriver: wrapAction(db.editDriver, ['drivers']),
+      deleteDriver: wrapAction(db.deleteDriver, ['drivers']),
+      toggleDriverStatus: wrapAction(db.toggleDriverStatus, ['drivers']),
       settleDriver: wrapAction((driverId, amount, note, safeId) => {
         const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
         const resolvedSafe = (safeId && (effectiveBranchId === 'MAIN' || safeId !== 'SAFE-001')) ? safeId : defaultSafe;
         return db.settleDriver(driverId, amount, note, resolvedSafe);
-      }),
-      updateCityFee: wrapAction(db.updateCityFee),
-      toggleCityActive: wrapAction(db.toggleCityActive),
-      addCity: wrapAction(db.addCity),
-      deleteCity: wrapAction(db.deleteCity),
+      }, ['drivers', 'settlements', 'safes', 'txLog']),
+      updateCityFee: wrapAction(db.updateCityFee, ['pricing']),
+      toggleCityActive: wrapAction(db.toggleCityActive, ['pricing']),
+      addCity: wrapAction(db.addCity, ['pricing']),
+      deleteCity: wrapAction(db.deleteCity, ['pricing']),
       addSafe: wrapAction((data) => db.addSafe({
         ...data,
         branchId: data.branchId || effectiveBranchId,
         branch: data.branch || activeBranchObj?.name || 'الفرع الرئيسي'
-      })),
-      updateSafe: wrapAction(db.updateSafe),
-      deleteSafe: wrapAction(db.deleteSafe),
-      recordSafeTransaction: wrapAction(db.recordSafeTransaction),
-      transferBetweenSafes: wrapAction(db.transferBetweenSafes),
+      }), ['safes']),
+      updateSafe: wrapAction(db.updateSafe, ['safes']),
+      deleteSafe: wrapAction(db.deleteSafe, ['safes']),
+      recordSafeTransaction: wrapAction(db.recordSafeTransaction, ['safes', 'txLog']),
+      transferBetweenSafes: wrapAction(db.transferBetweenSafes, ['safes', 'txLog']),
       resetSystemData: wrapAction(db.resetSystemData),
-      updateTicketStatus: wrapAction(db.updateTicketStatus),
-      addTicketReply: wrapAction(db.addTicketReply),
+      updateTicketStatus: wrapAction(db.updateTicketStatus, ['tickets']),
+      addTicketReply: wrapAction(db.addTicketReply, ['tickets']),
 
       // Cooperating Entities Standalone Module State & Actions
       cooperatingPartners: scopedCoopPartners,
@@ -584,23 +718,23 @@ export function AppProvider({ children }) {
       partnerLogs: scopedCoopLogs,
       partnerCustodies: scopedCoopCustodies,
       partnerSettlements: scopedCoopSettlements,
-      saveCoopPartner: wrapAction((data) => partnerDb.savePartner({ ...data, branchId: data.branchId || effectiveBranchId })),
-      deleteCoopPartner: wrapAction(partnerDb.deletePartner),
+      saveCoopPartner: wrapAction((data) => partnerDb.savePartner({ ...data, branchId: data.branchId || effectiveBranchId }), ['partners']),
+      deleteCoopPartner: wrapAction(partnerDb.deletePartner, ['partners']),
       createCoopTrip: wrapAction((data) => partnerDb.createPartnerTrip({
         ...data,
         branchId: data.branchId || effectiveBranchId,
         actor: currentUser?.name || 'المدير العام'
-      })),
+      }), ['partners']),
       addShipmentsToCoopTrip: wrapAction((data) => partnerDb.addShipmentsToTrip({
         ...data,
         actor: currentUser?.name || 'المدير العام'
-      })),
-      updateCoopShipmentDetails: wrapAction(partnerDb.updatePartnerShipmentDetails),
-      deleteCoopShipment: wrapAction(partnerDb.deletePartnerShipment),
+      }), ['partners']),
+      updateCoopShipmentDetails: wrapAction(partnerDb.updatePartnerShipmentDetails, ['partners']),
+      deleteCoopShipment: wrapAction(partnerDb.deletePartnerShipment, ['partners']),
       updateCoopTripStatus: wrapAction((data) => partnerDb.updatePartnerTripStatus({
         ...data,
         actor: currentUser?.name || 'المدير العام'
-      })),
+      }), ['partners']),
       updateCoopShipmentStatus: wrapAction((data) => {
         const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
         return partnerDb.updatePartnerShipmentStatus({
@@ -608,7 +742,7 @@ export function AppProvider({ children }) {
           safeId: data.safeId || defaultSafe,
           actor: currentUser?.name || 'المدير العام'
         });
-      }),
+      }, ['partners', 'safes', 'txLog']),
       addCoopCustody: wrapAction((data) => {
         const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
         return partnerDb.addPartnerCustody({
@@ -617,7 +751,7 @@ export function AppProvider({ children }) {
           branchId: data.branchId || effectiveBranchId,
           actor: currentUser?.name || 'المدير العام'
         });
-      }),
+      }, ['partners', 'safes', 'txLog']),
       createCoopSettlement: wrapAction((data) => {
         const defaultSafe = db.getBranchMainSafeId(effectiveBranchId);
         return partnerDb.createPartnerSettlement({
@@ -626,7 +760,7 @@ export function AppProvider({ children }) {
           branchId: data.branchId || effectiveBranchId,
           actor: currentUser?.name || 'المدير العام'
         });
-      })
+      }, ['partners', 'safes', 'txLog'])
     }}>
       {children}
     </AppContext.Provider>

@@ -3,6 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import AnimatedCounter from './AnimatedCounter';
 import { PrintPortal, PrintHeader } from './PrintPortal';
+import { computeShipmentFinancials } from '@/services/mockData';
 
 // ── SVG Icons ──────────────────────────────────────────────────────────────────
 const Svg = ({ children, size = 18, ...p }) => (
@@ -254,7 +255,7 @@ export default function WalletManager() {
       <div className="glass-panel" style={{
         padding: '24px 28px', borderRadius: '24px',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px',
-        background: 'linear-gradient(135deg, rgba(16,185,129,0.08), rgba(99,102,241,0.04))',
+        background: 'var(--card-bg)',
         border: '1px solid rgba(16,185,129,0.2)',
         boxShadow: '0 8px 32px rgba(0,0,0,0.08)'
       }}>
@@ -316,7 +317,7 @@ export default function WalletManager() {
         {/* Total Wallets Balance */}
         <div className="glass-card" style={{
           padding: '20px 22px', borderRadius: '20px',
-          background: 'linear-gradient(135deg, rgba(16,185,129,0.12), rgba(16,185,129,0.03))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(16,185,129,0.25)', position: 'relative', overflow: 'hidden'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -336,7 +337,7 @@ export default function WalletManager() {
         {/* Pending Payout Requests */}
         <div className="glass-card" style={{
           padding: '20px 22px', borderRadius: '20px',
-          background: 'linear-gradient(135deg, rgba(251,191,36,0.12), rgba(251,191,36,0.03))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(251,191,36,0.25)', position: 'relative', overflow: 'hidden'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -356,7 +357,7 @@ export default function WalletManager() {
         {/* Total Settled Payouts */}
         <div className="glass-card" style={{
           padding: '20px 22px', borderRadius: '20px',
-          background: 'linear-gradient(135deg, rgba(99,102,241,0.12), rgba(99,102,241,0.03))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(99,102,241,0.25)', position: 'relative', overflow: 'hidden'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -376,7 +377,7 @@ export default function WalletManager() {
         {/* Main Safe Available Balance */}
         <div className="glass-card" style={{
           padding: '20px 22px', borderRadius: '20px',
-          background: 'linear-gradient(135deg, rgba(6,182,212,0.12), rgba(6,182,212,0.03))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(6,182,212,0.25)', position: 'relative', overflow: 'hidden'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -877,7 +878,7 @@ export default function WalletManager() {
               {manualError && (
                 <div style={{
                   padding: '14px 16px', borderRadius: '14px',
-                  background: 'linear-gradient(135deg, rgba(239,68,68,0.18), rgba(220,38,38,0.12))',
+                  background: '#DC2626',
                   border: '1px solid rgba(239, 68, 68, 0.4)', color: '#EF4444', fontSize: '13px', fontWeight: 700,
                   display: 'flex', alignItems: 'center', gap: '12px', lineHeight: 1.5
                 }}>
@@ -982,7 +983,43 @@ export default function WalletManager() {
               </tbody>
             </table>
 
-            <h3 style={{ fontSize: '16px', marginBottom: '10px' }}>سجل الحركات المالية المنجزة:</h3>
+            <h3 style={{ fontSize: '15px', marginBottom: '8px', fontWeight: 800 }}>تفصيل الشحنات المسلّمة (البضاعة / التوصيل / صافي المتجر):</h3>
+            <table className="print-table" style={{ marginBottom: '20px' }}>
+              <thead>
+                <tr>
+                  <th>رقم التتبع</th>
+                  <th>المستلم</th>
+                  <th>قيمة البضاعة</th>
+                  <th>التوصيل + COD</th>
+                  <th>الدفع على</th>
+                  <th>المحصّل</th>
+                  <th>صافي المتجر</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(shipmentsList || [])
+                  .filter(s => s.merchantId === selectedMerchant.id && (s.status === 'Delivered' || s.status === 'تم التسليم'))
+                  .map(s => {
+                    const fin = computeShipmentFinancials(s);
+                    return (
+                      <tr key={s.trackingNumber}>
+                        <td dir="ltr" style={{ fontFamily: 'monospace' }}>{s.trackingNumber}</td>
+                        <td>{s.receiverName}</td>
+                        <td dir="ltr">{fin.productPrice.toLocaleString()} د.ل</td>
+                        <td dir="ltr">{fin.totalFees.toLocaleString()} د.ل</td>
+                        <td>{fin.chargeLabelAr}</td>
+                        <td dir="ltr">{fin.collectFromReceiver.toLocaleString()} د.ل</td>
+                        <td dir="ltr" style={{ fontWeight: 800, color: '#0D7847' }}>{fin.merchantNet.toLocaleString()} د.ل</td>
+                      </tr>
+                    );
+                  })}
+                {(shipmentsList || []).filter(s => s.merchantId === selectedMerchant.id && (s.status === 'Delivered' || s.status === 'تم التسليم')).length === 0 && (
+                  <tr><td colSpan="7" style={{ textAlign: 'center', padding: '12px' }}>لا توجد شحنات مسلّمة لهذا التاجر.</td></tr>
+                )}
+              </tbody>
+            </table>
+
+            <h3 style={{ fontSize: '15px', marginBottom: '8px', fontWeight: 800 }}>سجل الحركات المالية المنجزة:</h3>
             <table className="print-table">
               <thead>
                 <tr>

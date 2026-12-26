@@ -551,7 +551,7 @@ export default function CooperatingEntities() {
             alignItems: 'center',
             flexWrap: 'wrap',
             gap: '16px',
-            background: 'linear-gradient(135deg, rgba(16,185,129,0.10), rgba(99,102,241,0.08))',
+            background: 'var(--card-bg)',
             border: '1px solid rgba(16,185,129,0.28)',
           }}
         >
@@ -672,7 +672,7 @@ export default function CooperatingEntities() {
             style={{
               padding: '16px 22px',
               borderRadius: '16px',
-              background: 'linear-gradient(135deg, rgba(16,185,129,0.16), rgba(6,182,212,0.08))',
+              background: 'var(--bg-gradient-2)',
               border: '1px solid rgba(16,185,129,0.4)',
               display: 'flex',
               justifyContent: 'space-between',
@@ -2355,7 +2355,7 @@ export default function CooperatingEntities() {
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: '16px',
-          background: 'linear-gradient(135deg, rgba(16,185,129,0.10), rgba(99,102,241,0.07))',
+          background: 'var(--card-bg)',
           border: '1px solid rgba(16,185,129,0.25)',
         }}
       >

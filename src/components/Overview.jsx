@@ -185,7 +185,7 @@ export default function Overview({ onNavigate }) {
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: '16px',
-          background: 'linear-gradient(135deg, rgba(16,185,129,0.09), rgba(99,102,241,0.06))',
+          background: 'var(--card-bg)',
           border: '1px solid var(--glass-border)',
         }}
       >

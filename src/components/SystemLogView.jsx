@@ -204,7 +204,7 @@ export default function SystemLogView() {
       {/* ── 1. HEADER & ACTION BUTTONS ── */}
       <div className="glass-card" style={{ padding: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div style={{ width: '54px', height: '54px', borderRadius: '18px', background: 'linear-gradient(135deg, rgba(99,102,241,0.2), rgba(16,185,129,0.2))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6366F1', flexShrink: 0 }}>
+          <div style={{ width: '54px', height: '54px', borderRadius: '14px', background: 'rgba(99,102,241,0.14)', border: '1px solid rgba(99,102,241,0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6366F1', flexShrink: 0 }}>
             <svg width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
               <path d="M4 17l6-6-6-6M12 19h8"/>
             </svg>
@@ -317,9 +317,9 @@ export default function SystemLogView() {
       </div>
 
       {/* ── 3. LOG STREAM TERMINAL ── */}
-      <div className="glass-card" style={{ padding: 0, overflow: 'hidden', background: '#090D16', border: '1px solid rgba(255,255,255,0.08)' }}>
+      <div className="glass-card" style={{ padding: 0, overflow: 'hidden', background: '#090D16', border: '1px solid #1E293B' }}>
         {/* Terminal Bar */}
-        <div style={{ padding: '12px 20px', borderBottom: '1px solid rgba(255,255,255,0.08)', background: '#0D1322', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ padding: '12px 20px', borderBottom: '1px solid #1E293B', background: '#0D1322', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#EF4444', display: 'inline-block' }}></span>
             <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#F59E0B', display: 'inline-block' }}></span>
