@@ -386,7 +386,7 @@ export default function DriversManager() {
 
                   {/* Settle button */}
                   <button
-                    onClick={() => { setSettleModal(d); setSettleForm({ amount: d.pendingSettlement || '', note: '', safeId: 'SAFE-001' }); }}
+                    onClick={() => { setSettleModal(d); setSettleForm({ amount: d.pendingSettlement || '', note: '', safeId: defaultSafeId }); }}
                     disabled={!hasPending}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '8px',

@@ -544,7 +544,7 @@ export default function ShipmentsTable({ onNavigate }) {
     const codVal = Number(createForm.codFee || 0);
     let totalPrice = 0;
     if (createForm.freeService) {
-      totalPrice = 0;
+      totalPrice = deliveryVal + codVal;
     } else if (createForm.deliveryChargeOn === 'المستلم') {
       totalPrice = productVal + deliveryVal + codVal;
     } else {
@@ -1950,40 +1950,26 @@ export default function ShipmentsTable({ onNavigate }) {
                   </div>
                   <div className="wb-product-item">
                     <div>الشحن</div>
-                    <strong>{selectedShipment.deliveryChargeOn || 'المستلم'}</strong>
+                    <strong>{computeShipmentFinancials(selectedShipment).chargeLabelAr}</strong>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* FINANCIAL BREAKDOWN */}
+            {/* FINANCIAL TOTAL */}
             {(() => {
               const fin = computeShipmentFinancials(selectedShipment);
               return (
-                <>
-                  <div className="wb-section">
-                    <div className="wb-section-title">تفاصيل القيمة ورسوم التوصيل</div>
-                    <div className="wb-section-content">
-                      <div className="wb-row"><span>قيمة البضاعة</span><strong dir="ltr">{fin.productPrice} د.ل</strong></div>
-                      <div className="wb-row"><span>رسوم التوصيل</span><strong dir="ltr">{fin.deliveryFee} د.ل</strong></div>
-                      {fin.codFee > 0 && (
-                        <div className="wb-row"><span>رسوم التحصيل (COD)</span><strong dir="ltr">{fin.codFee} د.ل</strong></div>
-                      )}
-                      <div className="wb-row"><span>التوصيل على حساب</span><strong>{fin.chargeLabelAr}</strong></div>
-                    </div>
+                <div className="wb-total-box" style={{ fontSize: 15 }}>
+                  <div>
+                    {fin.isFreeService
+                      ? 'المبلغ المطلوب تحصيله من المستلم (رسوم التوصيل فقط)'
+                      : fin.senderPays
+                        ? 'المطلوب تحصيله من المستلم (قيمة البضاعة فقط)'
+                        : 'المبلغ المطلوب تحصيله من المستلم'}
                   </div>
-
-                  <div className="wb-total-box" style={{ fontSize: 15 }}>
-                    <div>
-                      {fin.isFreeService
-                        ? 'شحنة خالصة الخدمات — لا يوجد تحصيل نقدي'
-                        : fin.senderPays
-                          ? 'المطلوب تحصيله من المستلم (قيمة البضاعة فقط)'
-                          : 'المطلوب تحصيله من المستلم (شامل التوصيل)'}
-                    </div>
-                    <div style={{ fontSize: 22, marginTop: 4 }} dir="ltr">{fin.collectFromReceiver} د.ل</div>
-                  </div>
-                </>
+                  <div style={{ fontSize: 22, marginTop: 4 }} dir="ltr">{fin.collectFromReceiver} د.ل</div>
+                </div>
               );
             })()}
 

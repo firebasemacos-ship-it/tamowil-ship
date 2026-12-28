@@ -20,8 +20,10 @@ export function isSenderPaid(chargeOn) {
  *     collectFromReceiver = productPrice
  *     merchantNet         = max(0, productPrice - deliveryFee - codFee)
  * - Free Service ('freeService' = true):
- *     collectFromReceiver = 0
+ *     productPrice        = 0
+ *     collectFromReceiver = deliveryFee + codFee
  *     merchantNet         = 0
+ *     driverOwes          = max(0, collectFromReceiver - deliveryFee) (= codFee)
  */
 export function computeShipmentFinancials(sh = {}) {
   const deliveryFee = safeNum(sh.deliveryFee ?? sh.delivery_fee, 0);
@@ -34,12 +36,14 @@ export function computeShipmentFinancials(sh = {}) {
   const isFreeService = !!(sh.freeService ?? sh.free_service);
 
   // Derive missing productPrice safely for legacy rows where product_price was stored as 0
-  const productPrice = rawProduct > 0
-    ? rawProduct
-    : (isFreeService ? 0 : (senderPays ? rawPrice : Math.max(0, rawPrice - totalFees)));
+  const productPrice = isFreeService
+    ? 0
+    : (rawProduct > 0
+      ? rawProduct
+      : (senderPays ? rawPrice : Math.max(0, rawPrice - totalFees)));
 
   const collectFromReceiver = isFreeService
-    ? 0
+    ? totalFees
     : (senderPays ? productPrice : (productPrice + totalFees));
 
   // Merchant net after deducting delivery + COD fees from the collected/product value
@@ -48,9 +52,7 @@ export function computeShipmentFinancials(sh = {}) {
     : Math.max(0, collectFromReceiver - totalFees);
 
   // Driver cash custody owed to office after retaining driver's deliveryFee
-  const driverOwes = isFreeService
-    ? 0
-    : Math.max(0, collectFromReceiver - deliveryFee);
+  const driverOwes = Math.max(0, collectFromReceiver - deliveryFee);
 
   return {
     productPrice,
@@ -64,7 +66,7 @@ export function computeShipmentFinancials(sh = {}) {
     collectFromReceiver,
     merchantNet,
     driverOwes,
-    officeCodRevenue: isFreeService ? 0 : codFee,
+    officeCodRevenue: codFee,
   };
 }
 
@@ -581,6 +583,7 @@ export async function deleteShipment(trackingNumber) {
 }
 
 const inFlightStatusUpdates = new Set();
+const syncingSafeShipmentRefs = new Set();
 
 export async function updateShipmentStatus(trackingNumber, newStatus, location, detailsAr, detailsEn) {
   const lockKey = `${trackingNumber}_${newStatus}`;
@@ -589,6 +592,10 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
     return getShipments();
   }
   inFlightStatusUpdates.add(lockKey);
+  const isDelivering = newStatus === 'Delivered' || newStatus === 'تم التسليم';
+  if (isDelivering) {
+    syncingSafeShipmentRefs.add(trackingNumber);
+  }
 
   try {
     const { data: existingSh } = await supabase
@@ -641,7 +648,6 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
       const fin = computeShipmentFinancials(sh);
       const merchantNet = fin.merchantNet;
       const netCustodyAmt = fin.driverOwes;
-      const feeBreakdown = `(البضاعة: ${fin.productPrice} | التوصيل: ${fin.deliveryFee} | COD: ${fin.codFee} | ${fin.chargeLabelAr})`;
 
       // 1. Record Merchant Credit Transaction
       const { data: existingTx } = await supabase
@@ -654,7 +660,7 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
         await supabase.from('transactions').insert({
           id: `TXN-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
           type: 'credit',
-          type_ar: `تحصيل شحنة ${trackingNumber} ${feeBreakdown}`,
+          type_ar: `تحصيل شحنة ${trackingNumber}`,
           amount: merchantNet,
           reference: trackingNumber,
           status: 'Completed',
@@ -678,7 +684,7 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
           safeId: targetCustodySafeId,
           type: 'deposit',
           amount: netCustodyAmt,
-          description: `عُهدة نقدية مع السائق - شحنة ${trackingNumber} ${feeBreakdown} | محصّل: ${fin.collectFromReceiver} - توصيل: ${fin.deliveryFee}`,
+          description: `عُهدة نقدية مع السائق - شحنة ${trackingNumber}`,
           ref: trackingNumber
         });
       }
@@ -706,6 +712,9 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
 
     return getShipments();
   } finally {
+    if (isDelivering) {
+      syncingSafeShipmentRefs.delete(trackingNumber);
+    }
     inFlightStatusUpdates.delete(lockKey);
   }
 }
@@ -759,7 +768,7 @@ export async function getUsers() {
   if (error) return [];
   
   // Calculate balances dynamically (shipments table primary key is tracking_number)
-  const { data: shipments } = await supabase.from('shipments').select('tracking_number, price, product_price, delivery_fee, cod_fee, status, merchant_id, delivery_charge_on');
+  const { data: shipments } = await supabase.from('shipments').select('tracking_number, price, product_price, delivery_fee, cod_fee, free_service, status, merchant_id, delivery_charge_on');
   const { data: payouts } = await supabase.from('payout_requests').select('id, amount, status, merchant_id');
   const { data: transactions } = await supabase.from('transactions').select('id, amount, type, reference, type_ar, merchant_id');
 
@@ -826,8 +835,7 @@ export async function addMerchant(data) {
     owner_name: data.name || data.ownerName,
     phone: cleanPhone,
     email: data.email || `${newId.toLowerCase()}@tamowil.ly`,
-    active: data.verified !== false,
-    wallet_balance: 0
+    active: data.verified !== false
   };
 
   const { error } = await supabase.from('merchants').insert(payload);
@@ -1118,17 +1126,6 @@ export async function manualCredit(merchantId, amount, description, type = 'payo
     });
   }
 
-  // Sync computed merchant wallet balance into Supabase merchants table column
-  try {
-    const merchants = await getUsers();
-    const updatedM = merchants.find(m => m.id === merchantId);
-    if (updatedM) {
-      await supabase.from('merchants').update({ wallet_balance: updatedM.walletBalance }).eq('id', merchantId);
-    }
-  } catch (e) {
-    console.warn('Sync merchant wallet_balance to DB error:', e);
-  }
-
   return getTransactionLog();
   } finally {
     inFlightManualCredits.delete(lockKey);
@@ -1146,7 +1143,7 @@ export async function getDrivers() {
 
   const { data: shipments } = await supabase
     .from('shipments')
-    .select('assigned_driver_id, status, price, product_price, delivery_fee, delivery_charge_on');
+    .select('assigned_driver_id, status, price, product_price, delivery_fee, cod_fee, free_service, delivery_charge_on');
 
   const { data: settlements } = await supabase
     .from('driver_settlements')
@@ -1584,8 +1581,6 @@ export async function getSafeTransactions() {
   return uniqueTxs.sort((a, b) => new Date(b.date) - new Date(a.date));
 }
 
-const syncingSafeShipmentRefs = new Set();
-
 export async function getSafes() {
   let safes = [];
   const meta = await getBranchMeta();
@@ -1651,7 +1646,7 @@ export async function getSafes() {
   try {
     const { data: deliveredShipments } = await supabase
       .from('shipments')
-      .select('tracking_number, price, product_price, delivery_fee, cod_fee, status, delivery_charge_on, merchant_id, assigned_driver_id')
+      .select('tracking_number, price, product_price, delivery_fee, cod_fee, free_service, status, delivery_charge_on, merchant_id, assigned_driver_id')
       .in('status', ['Delivered', 'تم التسليم']);
 
     if (deliveredShipments && deliveredShipments.length > 0) {
@@ -1682,7 +1677,7 @@ export async function getSafes() {
 
             if (netCustodyAmt > 0) {
               const txId = `STX-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-              const desc = `عُهدة نقدية مع السائق - شحنة ${trk} (البضاعة: ${fin.productPrice} | التوصيل: ${fin.deliveryFee} | COD: ${fin.codFee} | ${fin.chargeLabelAr})`;
+              const desc = `عُهدة نقدية مع السائق - شحنة ${trk}`;
               
               await supabase.from('safe_transactions').insert({
                 id: txId,
