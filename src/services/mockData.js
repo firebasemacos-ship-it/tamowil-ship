@@ -51,8 +51,14 @@ export function computeShipmentFinancials(sh = {}) {
     ? 0
     : Math.max(0, collectFromReceiver - totalFees);
 
-  // Driver cash custody owed to office after retaining driver's deliveryFee
+  const isBranchShipment = !!(sh.assignedBranchId ?? sh.assigned_branch_id);
+
+  // Driver cash custody owed to office after retaining driver's deliveryFee (local driver deliveries only)
   const driverOwes = Math.max(0, collectFromReceiver - deliveryFee);
+
+  // Branch cash owed to sending/owner branch = FULL collected amount including ALL delivery + COD fees
+  // (NO per-shipment driver delivery fee is deducted for branch trips!)
+  const branchOwes = collectFromReceiver;
 
   return {
     productPrice,
@@ -61,12 +67,15 @@ export function computeShipmentFinancials(sh = {}) {
     totalFees,
     senderPays,
     isFreeService,
+    isBranchShipment,
     chargeLabelAr: isFreeService ? 'خالص خدمات' : (senderPays ? 'على المرسل' : 'على المستلم'),
     chargeLabelEn: isFreeService ? 'Free Service' : (senderPays ? 'Sender Pays' : 'Receiver Pays'),
     collectFromReceiver,
     merchantNet,
     driverOwes,
-    officeCodRevenue: codFee,
+    branchOwes,
+    custodyDue: isBranchShipment ? branchOwes : driverOwes,
+    officeCodRevenue: isBranchShipment ? totalFees : codFee,
   };
 }
 
@@ -89,7 +98,9 @@ const DEFAULT_META = {
     }
   },
   branchPricing: {},
-  interBranchSettlements: []
+  interBranchSettlements: [],
+  tripTransportFees: {},
+  expenses: []
 };
 
 let cachedBranchMeta = null;
@@ -112,7 +123,9 @@ export function getCachedBranchMeta() {
             safes: { ...DEFAULT_META.assignments.safes, ...(parsed.assignments?.safes || {}) }
           },
           branchPricing: { ...(parsed.branchPricing || {}) },
-          interBranchSettlements: Array.isArray(parsed.interBranchSettlements) ? parsed.interBranchSettlements : []
+          interBranchSettlements: Array.isArray(parsed.interBranchSettlements) ? parsed.interBranchSettlements : [],
+          tripTransportFees: { ...(parsed.tripTransportFees || {}) },
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : []
         };
         return cachedBranchMeta;
       }
@@ -147,7 +160,9 @@ export async function getBranchMeta(forceRemote = false) {
           safes: { ...DEFAULT_META.assignments.safes, ...localMeta.assignments.safes, ...(parsed.assignments?.safes || {}) }
         },
         branchPricing: { ...(parsed.branchPricing || localMeta.branchPricing || {}) },
-        interBranchSettlements: Array.isArray(parsed.interBranchSettlements) ? parsed.interBranchSettlements : (localMeta.interBranchSettlements || [])
+        interBranchSettlements: Array.isArray(parsed.interBranchSettlements) ? parsed.interBranchSettlements : (localMeta.interBranchSettlements || []),
+        tripTransportFees: { ...(parsed.tripTransportFees || localMeta.tripTransportFees || {}) },
+        expenses: Array.isArray(parsed.expenses) ? parsed.expenses : (localMeta.expenses || [])
       };
       lastMetaSyncTime = now;
       if (typeof window !== 'undefined') {
@@ -256,7 +271,7 @@ export async function saveBranch(branchData) {
         mainSafeId,
         custodySafeId,
         active: branchData.active !== false,
-        permissions: branchData.permissions || ['overview', 'shipments', 'wallet', 'drivers', 'merchants', 'tickets', 'reports', 'safes', 'pricing', 'employees', 'logs', 'trips'],
+        permissions: branchData.permissions || ['overview', 'shipments', 'wallet', 'drivers', 'merchants', 'tickets', 'reports', 'safes', 'pricing', 'expenses', 'employees', 'logs', 'trips'],
         createdAt: new Date().toISOString()
       };
       branches.push(created);
@@ -653,7 +668,9 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
       if (sh) {
       const fin = computeShipmentFinancials(sh);
       const merchantNet = fin.merchantNet;
-      const netCustodyAmt = fin.driverOwes;
+      // Branch trip shipments owe FULL collectFromReceiver (incl. ALL delivery + COD fees — NO driver fee deduction!)
+      const isBranchAssigned = !!(sh.assigned_branch_id && !sh.assigned_driver_id);
+      const netCustodyAmt = isBranchAssigned ? fin.branchOwes : fin.driverOwes;
 
       // 1. Record Merchant Credit Transaction
       const { data: existingTx } = await supabase
@@ -690,7 +707,9 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
           safeId: targetCustodySafeId,
           type: 'deposit',
           amount: netCustodyAmt,
-          description: `عُهدة نقدية مع السائق - شحنة ${trackingNumber}`,
+          description: isBranchAssigned
+            ? `عُهدة رحلة فرع (شامل كامل الرسوم) - شحنة ${trackingNumber}`
+            : `عُهدة نقدية مع السائق - شحنة ${trackingNumber}`,
           ref: trackingNumber
         });
       }
@@ -1330,6 +1349,144 @@ export async function getInterBranchSettlements() {
   return Array.isArray(meta.interBranchSettlements) ? meta.interBranchSettlements : [];
 }
 
+export async function getTripTransportFees() {
+  const meta = await getBranchMeta();
+  return meta.tripTransportFees || {};
+}
+
+export async function getExpenses() {
+  const meta = await getBranchMeta();
+  return Array.isArray(meta.expenses) ? meta.expenses : [];
+}
+
+export async function addExpense({ branchId = 'MAIN', category = 'مصاريف تشغيلية أخرى', description = '', amount = 0, safeId = '', deductFromSafe = true, tripId = '', date = '', actor = 'المدير العام' }) {
+  const amtVal = Number(amount || 0);
+  if (amtVal <= 0) {
+    throw new Error('يرجى إدخال مبلغ صحيح أكبر من صفر');
+  }
+  const meta = await getBranchMeta(true);
+  const expId = `EXP-${Date.now()}-${Math.floor(Math.random() * 100)}`;
+  const targetSafeId = safeId || getBranchMainSafeId(branchId, meta);
+  const expDate = date ? new Date(date).toISOString() : new Date().toISOString();
+
+  if (deductFromSafe) {
+    await recordSafeTransaction({
+      safeId: targetSafeId,
+      type: 'withdrawal',
+      amount: amtVal,
+      description: `مصروف (${category})${description ? ` — ${description}` : ''}`,
+      ref: expId
+    });
+  }
+
+  const list = Array.isArray(meta.expenses) ? [...meta.expenses] : [];
+  list.unshift({
+    id: expId,
+    branchId: branchId || 'MAIN',
+    category,
+    description: description || '',
+    amount: amtVal,
+    safeId: deductFromSafe ? targetSafeId : null,
+    deductFromSafe: !!deductFromSafe,
+    tripId: tripId || null,
+    date: expDate,
+    actor
+  });
+  meta.expenses = list;
+  await saveBranchMeta(meta);
+  return list;
+}
+
+export async function deleteExpense(expenseId) {
+  if (!expenseId) return getExpenses();
+  const meta = await getBranchMeta(true);
+  const list = Array.isArray(meta.expenses) ? meta.expenses : [];
+  const target = list.find(e => e.id === expenseId);
+  meta.expenses = list.filter(e => e.id !== expenseId);
+  await saveBranchMeta(meta);
+
+  if (target?.deductFromSafe) {
+    try {
+      await supabase.from('safe_transactions').delete().eq('reference', expenseId);
+      await supabase.from('transactions').delete().ilike('reference', `%${expenseId}%`);
+    } catch (e) {
+      console.warn('deleteExpense safe reversal warning:', e);
+    }
+  }
+  return meta.expenses;
+}
+
+export async function saveTripTransportFee(tripId, amount, metaInfo = {}) {
+  if (!tripId) return getTripTransportFees();
+  const meta = await getBranchMeta(true);
+  const fees = { ...(meta.tripTransportFees || {}) };
+  const val = Math.max(0, Number(amount || 0));
+  const expId = `EXP-TRIP-${tripId}`;
+  const expensesList = Array.isArray(meta.expenses) ? [...meta.expenses] : [];
+  const existingExpIdx = expensesList.findIndex(e => e.id === expId);
+  const branchId = metaInfo.branchId || 'MAIN';
+  const targetSafeId = metaInfo.safeId || getBranchMainSafeId(branchId, meta);
+  const deductFromSafe = !!metaInfo.deductFromSafe;
+  const label = metaInfo.label || `مصاريف رحلة${metaInfo.tripNumber ? ` #${metaInfo.tripNumber}` : ''}${metaInfo.assigneeName ? ` — ${metaInfo.assigneeName}` : ''}`;
+  const description = metaInfo.note ? `${label} (${metaInfo.note})` : label;
+
+  if (val > 0) {
+    fees[tripId] = val;
+
+    // Auto-sync into the Expenses section (idempotent single entry per trip)
+    const expEntry = {
+      id: expId,
+      branchId,
+      category: 'مصاريف الرحلة',
+      description,
+      amount: val,
+      safeId: deductFromSafe ? targetSafeId : (existingExpIdx !== -1 ? expensesList[existingExpIdx].safeId : null),
+      deductFromSafe: deductFromSafe || (existingExpIdx !== -1 && !!expensesList[existingExpIdx].deductFromSafe),
+      tripId,
+      date: existingExpIdx !== -1 ? expensesList[existingExpIdx].date : new Date().toISOString(),
+      actor: metaInfo.actor || 'المدير العام',
+    };
+
+    if (deductFromSafe) {
+      // Replace any previous safe withdrawal for this trip expense cleanly
+      try {
+        await supabase.from('safe_transactions').delete().eq('reference', expId);
+        await supabase.from('transactions').delete().ilike('reference', `%${expId}%`);
+      } catch (e) {}
+      await recordSafeTransaction({
+        safeId: targetSafeId,
+        type: 'withdrawal',
+        amount: val,
+        description,
+        ref: expId,
+      });
+    }
+
+    if (existingExpIdx !== -1) {
+      expensesList[existingExpIdx] = expEntry;
+    } else {
+      expensesList.unshift(expEntry);
+    }
+  } else {
+    delete fees[tripId];
+    if (existingExpIdx !== -1) {
+      const removed = expensesList[existingExpIdx];
+      expensesList.splice(existingExpIdx, 1);
+      if (removed?.deductFromSafe) {
+        try {
+          await supabase.from('safe_transactions').delete().eq('reference', expId);
+          await supabase.from('transactions').delete().ilike('reference', `%${expId}%`);
+        } catch (e) {}
+      }
+    }
+  }
+
+  meta.tripTransportFees = fees;
+  meta.expenses = expensesList;
+  await saveBranchMeta(meta);
+  return fees;
+}
+
 const inFlightInterBranchSettlements = new Set();
 
 export async function settleBetweenBranches({ fromBranchId, toBranchId, fromSafeId, toSafeId, amount, note, actor = 'المدير العام' }) {
@@ -1554,7 +1711,7 @@ export async function getDashboardStats() {
 
   const totalCodCollected = deliveredShipments.reduce((sum, s) => sum + Number(s.price || 0), 0);
   const grossProfits      = deliveredShipments.reduce((sum, s) => sum + Number(s.deliveryFee || 0) + Number(s.codFee || 0), 0);
-  const netCompanyProfits = deliveredShipments.reduce((sum, s) => sum + Number(s.codFee || 0), 0);
+  const netCompanyProfits = deliveredShipments.reduce((sum, s) => sum + computeShipmentFinancials(s).officeCodRevenue, 0);
   
   const pendingPayouts    = payoutRequests.filter(p => p.status === 'Pending').reduce((sum, p) => sum + p.amount, 0);
   const totalMerchantBalance = users.reduce((sum, u) => sum + u.walletBalance, 0); // Company debt to merchants
@@ -1704,6 +1861,7 @@ export async function getSafeTransactions() {
       refStr.startsWith('TO-') ||
       refStr.startsWith('STL-') ||
       refStr.startsWith('IBSTL-') ||
+      refStr.startsWith('EXP-') ||
       refStr.startsWith('PAY-') ||
       refStr.startsWith('TXN-') ||
       refStr.startsWith('TX-') ||
@@ -1813,11 +1971,14 @@ export async function getSafes() {
           const alreadyRecorded = dbCheck && dbCheck.length > 0;
           if (!alreadyRecorded) {
             const fin = computeShipmentFinancials(sh);
-            const netCustodyAmt = fin.driverOwes;
+            const isBranchAssigned = !!(sh.assigned_branch_id && !sh.assigned_driver_id);
+            const netCustodyAmt = isBranchAssigned ? fin.branchOwes : fin.driverOwes;
 
             if (netCustodyAmt > 0) {
               const txId = `STX-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-              const desc = `عُهدة نقدية مع السائق - شحنة ${trk}`;
+              const desc = isBranchAssigned
+                ? `عُهدة رحلة فرع (شامل كامل الرسوم) - شحنة ${trk}`
+                : `عُهدة نقدية مع السائق - شحنة ${trk}`;
               
               await supabase.from('safe_transactions').insert({
                 id: txId,

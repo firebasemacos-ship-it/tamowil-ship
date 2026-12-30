@@ -136,6 +136,8 @@ export function AppProvider({ children }) {
   const [cityPricing, setCityPricing] = useState([]);
   const [branchPricingOverrides, setBranchPricingOverrides] = useState({});
   const [interBranchSettlements, setInterBranchSettlements] = useState([]);
+  const [tripTransportFees, setTripTransportFees] = useState({});
+  const [expenses, setExpenses] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [dashboardStats, setDashboardStats] = useState({
     total: 0, delivered: 0, progress: 0, warehouse: 0, registered: 0, returned: 0,
@@ -193,6 +195,8 @@ export function AppProvider({ children }) {
         pricingData,
         branchPricingData,
         interBranchSettlementsData,
+        tripTransportFeesData,
+        expensesData,
         ticketsData,
         statsData,
         employeesData,
@@ -211,6 +215,8 @@ export function AppProvider({ children }) {
         db.getCityPricing(),
         db.getBranchPricingOverrides(),
         db.getInterBranchSettlements(),
+        db.getTripTransportFees(),
+        db.getExpenses(),
         db.getTickets(),
         db.getDashboardStats(),
         db.getEmployees(),
@@ -230,6 +236,8 @@ export function AppProvider({ children }) {
       setCityPricing(pricingData);
       setBranchPricingOverrides(branchPricingData || {});
       setInterBranchSettlements(Array.isArray(interBranchSettlementsData) ? interBranchSettlementsData : []);
+      setTripTransportFees(tripTransportFeesData || {});
+      setExpenses(Array.isArray(expensesData) ? expensesData : []);
       setTickets(ticketsData);
       setDashboardStats(statsData);
       setEmployees(employeesData);
@@ -263,6 +271,11 @@ export function AppProvider({ children }) {
     }
     if (set.has('branches')) {
       tasks.push(db.getInterBranchSettlements().then((d) => setInterBranchSettlements(Array.isArray(d) ? d : [])));
+      tasks.push(db.getTripTransportFees().then((d) => setTripTransportFees(d || {})));
+      tasks.push(db.getExpenses().then((d) => setExpenses(Array.isArray(d) ? d : [])));
+    }
+    if (set.has('expenses')) {
+      tasks.push(db.getExpenses().then((d) => setExpenses(Array.isArray(d) ? d : [])));
     }
     if (set.has('tickets')) tasks.push(db.getTickets().then(setTickets));
     if (set.has('stats')) tasks.push(db.getDashboardStats().then(setDashboardStats));
@@ -539,6 +552,7 @@ export function AppProvider({ children }) {
   const scopedSafeTransactions = safeTransactions.filter(tx => scopedSafeIds.has(tx.safeId));
   const scopedEmployees = employees.filter(e => matchesActiveBranch(e.branchId));
   const scopedTickets = tickets.filter(t => matchesActiveBranch(t.branchId));
+  const scopedExpenses = expenses.filter(e => matchesActiveBranch(e.branchId));
   const scopedCoreTrips = coreTrips.filter(t => matchesActiveBranch(t.sourceBranchId) || (effectiveBranchId !== 'MAIN' && t.branchId === effectiveBranchId));
 
   // Per-branch delivery pricing with HQ fallback for cities not overridden by the branch
@@ -590,10 +604,13 @@ export function AppProvider({ children }) {
   const filteredTxLog = scopedTxLog.filter(tx => isWithinFilter(tx.date || tx.created_at));
   const filteredSettlements = scopedSettlements.filter(s => isWithinFilter(s.date || s.created_at));
   const filteredTickets = scopedTickets.filter(t => isWithinFilter(t.created_at || t.createdAt || t.date));
+  const filteredExpenses = scopedExpenses.filter(e => isWithinFilter(e.date || e.created_at));
 
   // Compute stats dynamically based on scoped & filtered data
   const deliveredShipments = filteredShipments.filter(s => s.status === 'Delivered' || s.status === 'تم التسليم' || s.status === 'تم التوصيل');
-  const netCompanyProfitsVal = deliveredShipments.reduce((sum, s) => sum + Number(s.cod_fee || s.codFee || 0), 0);
+  // Branch trip shipments count FULL fees (delivery + COD) as company profit; driver shipments count COD fee only
+  const netCompanyProfitsVal = deliveredShipments.reduce((sum, s) => sum + db.computeShipmentFinancials(s).officeCodRevenue, 0);
+  const totalExpensesVal = filteredExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
 
   // Scoped 7-day daily revenue
   const nowDate = new Date();
@@ -616,6 +633,8 @@ export function AppProvider({ children }) {
     totalCodCollected: deliveredShipments.reduce((sum, s) => sum + Number(s.price || 0), 0),
     grossProfits: deliveredShipments.reduce((sum, s) => sum + Number(s.delivery_fee || s.deliveryFee || 0) + Number(s.cod_fee || s.codFee || 0), 0),
     netCompanyProfits: netCompanyProfitsVal,
+    totalExpenses: totalExpensesVal,
+    netProfitAfterExpenses: netCompanyProfitsVal - totalExpensesVal,
     totalRevenue: netCompanyProfitsVal,
     pendingPayouts: filteredPayouts.filter(p => p.status === 'Pending').reduce((sum, p) => sum + Number(p.amount || 0), 0),
     totalMerchantBalance: scopedMerchants.reduce((sum, m) => sum + Number(m.walletBalance || 0), 0),
@@ -666,6 +685,20 @@ export function AppProvider({ children }) {
       toggleBranchStatus: wrapAction(db.toggleBranchStatus),
       assignEntityToBranch: wrapAction(db.assignEntityToBranch),
       interBranchSettlements,
+      tripTransportFees,
+      saveTripTransportFee: wrapAction((tripId, amount, metaInfo = {}) => db.saveTripTransportFee(tripId, amount, {
+        ...metaInfo,
+        branchId: metaInfo.branchId || effectiveBranchId,
+        actor: currentUser?.name || 'المدير العام',
+      }), ['branches', 'expenses', 'safes', 'txLog']),
+      expenses: filteredExpenses,
+      allExpenses: expenses,
+      addExpense: wrapAction((payload) => db.addExpense({
+        ...payload,
+        branchId: payload.branchId || effectiveBranchId,
+        actor: currentUser?.name || 'المدير العام',
+      }), ['expenses', 'safes', 'txLog']),
+      deleteExpense: wrapAction(db.deleteExpense, ['expenses', 'safes', 'txLog']),
       settleBetweenBranches: wrapAction((payload) => db.settleBetweenBranches({
         ...payload,
         actor: currentUser?.name || 'المدير العام',

@@ -42,6 +42,7 @@ const PERM_OPTIONS = [
   { id: 'reports', ar: 'التقارير المالية', en: 'Financial Reports' },
   { id: 'employees', ar: 'موظفو الفرع', en: 'Branch Staff' },
   { id: 'pricing', ar: 'أسعار التوصيل الخاصة بالفرع', en: 'Branch Delivery Pricing' },
+  { id: 'expenses', ar: 'المصاريف والمصروفات', en: 'Expenses' },
   { id: 'tickets', ar: 'تذاكر الدعم', en: 'Support Tickets' },
   { id: 'logs', ar: 'سجل حركات الفرع (Log)', en: 'Branch Audit Log' },
   { id: 'partners', ar: 'الجهات المتعاونة', en: 'Cooperating Entities' },
@@ -135,10 +136,12 @@ export default function BranchesManager() {
       const collectorBranchId = s.assignedBranchId || ownerBranchId;
       if (collectorBranchId === ownerBranchId) continue;
       const fin = computeShipmentFinancials(s);
-      if (fin.driverOwes <= 0) continue;
+      // For branch shipments, the receiving branch owes the FULL collected amount (incl. ALL delivery + COD fees)
+      // — NO per-shipment driver delivery fee is deducted!
+      if (fin.branchOwes <= 0) continue;
       const row = ensureRow(collectorBranchId, ownerBranchId);
       row.deliveredCount += 1;
-      row.totalCollected += fin.driverOwes;
+      row.totalCollected += fin.branchOwes;
     }
 
     for (const st of (interBranchSettlements || [])) {
@@ -221,7 +224,7 @@ export default function BranchesManager() {
       const custodySafe = bSafes.find(s => s.isCustodySafe) || { balance: 0, name: `خزينة عُهد ${b.name}` };
 
       const totalCod = bDelivered.reduce((sum, s) => sum + Number(s.price || 0), 0);
-      const netProfit = bDelivered.reduce((sum, s) => sum + Number(s.codFee || 0), 0);
+      const netProfit = bDelivered.reduce((sum, s) => sum + computeShipmentFinancials(s).officeCodRevenue, 0);
       const merchantsBalance = bMerchants.reduce((sum, m) => sum + Number(m.walletBalance || 0), 0);
       const driversPending = bDrivers.reduce((sum, d) => sum + Number(d.pendingSettlement || 0), 0);
 
@@ -1322,7 +1325,7 @@ export default function BranchesManager() {
                 <th>{isAr ? 'الفرع المحصّل (مدين)' : 'Collecting Branch'}</th>
                 <th>{isAr ? 'الفرع المرسل / المالك (دائن)' : 'Owner Branch'}</th>
                 <th>{isAr ? 'شحنات مسلمة' : 'Delivered'}</th>
-                <th>{isAr ? 'إجمالي المحصّل بالنيابة' : 'Collected'}</th>
+                <th>{isAr ? 'إجمالي المستحق (شامل كامل الرسوم)' : 'Full Amount Owed (Incl. Fees)'}</th>
                 <th>{isAr ? 'تم توريده' : 'Settled'}</th>
                 <th>{isAr ? 'المتبقي المستحق' : 'Pending'}</th>
                 <th>{isAr ? 'إجراء' : 'Action'}</th>

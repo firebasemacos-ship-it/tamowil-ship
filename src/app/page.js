@@ -17,6 +17,7 @@ import SystemLogView from '@/components/SystemLogView';
 import BranchesManager from '@/components/BranchesManager';
 import CooperatingEntities from '@/components/CooperatingEntities';
 import TripsManager from '@/components/TripsManager';
+import ExpensesManager from '@/components/ExpensesManager';
 import GlobalDateFilter from '@/components/GlobalDateFilter';
 
 const TAB_TITLES = {
@@ -34,6 +35,7 @@ const TAB_TITLES = {
   11: { ar: 'إدارة الفروع', en: 'Branches Management' },
   12: { ar: 'الجهات المتعاونة', en: 'Cooperating Entities' },
   13: { ar: 'الرحلات', en: 'Trips' },
+  14: { ar: 'المصاريف', en: 'Expenses' },
 };
 
 export default function AdminPage() {
@@ -80,6 +82,7 @@ export default function AdminPage() {
         { id: 6, perm: 'pricing' },
         { id: 7, perm: 'reports' },
         { id: 8, perm: 'safes' },
+        { id: 14, perm: 'expenses' },
         { id: 9, perm: 'employees' },
         { id: 10, perm: 'logs' },
       ];
@@ -135,6 +138,7 @@ export default function AdminPage() {
     11: <BranchesManager />,
     12: <CooperatingEntities />,
     13: <TripsManager onNavigate={handleTabChange} />,
+    14: <ExpensesManager />,
   };
 
   const activeTitle = TAB_TITLES[activeTab] || TAB_TITLES[0];

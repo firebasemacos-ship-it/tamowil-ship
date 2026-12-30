@@ -69,6 +69,8 @@ export default function TripsManager({ onNavigate }) {
     shipmentsList,
     branches,
     effectiveBranchId,
+    tripTransportFees,
+    saveTripTransportFee,
     updateCoreTripStatus,
     updateShipmentStatus,
   } = useApp();
@@ -87,6 +89,10 @@ export default function TripsManager({ onNavigate }) {
   const [expandedTripId, setExpandedTripId] = useState(null);
   const [printTripPayload, setPrintTripPayload] = useState(null);
   const [updatingTracking, setUpdatingTracking] = useState(null);
+  const [transportFeeDrafts, setTransportFeeDrafts] = useState({});
+  const [transportNoteDrafts, setTransportNoteDrafts] = useState({});
+  const [transportDeductSafe, setTransportDeductSafe] = useState({});
+  const [savingTransportFeeId, setSavingTransportFeeId] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = (type, text) => {
@@ -100,7 +106,10 @@ export default function TripsManager({ onNavigate }) {
     const shipmentPool = Array.isArray(allShipments) && allShipments.length > 0 ? allShipments : (shipmentsList || []);
     return (coreTrips || []).map((trip) => {
       const tripShipments = shipmentPool.filter((s) => s.tripId === trip.id);
-      const totalCod = tripShipments.reduce((sum, s) => sum + computeShipmentFinancials(s).collectFromReceiver, 0);
+      const finList = tripShipments.map(computeShipmentFinancials);
+      const totalCod = finList.reduce((sum, f) => sum + f.collectFromReceiver, 0);
+      const totalFees = finList.reduce((sum, f) => sum + f.totalFees, 0);
+      const transportFee = Number(tripTransportFees?.[trip.id] || 0);
       const deliveredCount = tripShipments.filter(
         (s) => s.status === 'Delivered' || s.status === 'تم التسليم'
       ).length;
@@ -110,9 +119,36 @@ export default function TripsManager({ onNavigate }) {
         shipmentsCount: tripShipments.length,
         deliveredCount,
         totalCod,
+        totalFees,
+        transportFee,
       };
     });
-  }, [coreTrips, allShipments, shipmentsList]);
+  }, [coreTrips, allShipments, shipmentsList, tripTransportFees]);
+
+  const handleSaveTransportFee = async (trip) => {
+    const tripId = trip.id;
+    const raw = transportFeeDrafts[tripId];
+    const amt = Math.max(0, Number(raw !== undefined ? raw : (tripTransportFees?.[tripId] || 0)));
+    setSavingTransportFeeId(tripId);
+    try {
+      await saveTripTransportFee(tripId, amt, {
+        tripNumber: trip.tripNumber,
+        assigneeName: trip.assigneeName,
+        note: transportNoteDrafts[tripId] || '',
+        deductFromSafe: !!transportDeductSafe[tripId],
+      });
+      showToast(
+        'success',
+        amt > 0
+          ? (isAr ? `تم حفظ مصاريف رحلة #${trip.tripNumber} (${amt} د.ل) وإدراجها في قسم المصاريف` : `Saved trip #${trip.tripNumber} expense (${amt})`)
+          : (isAr ? `تم تصفير مصاريف رحلة #${trip.tripNumber}` : `Cleared trip expense`)
+      );
+    } catch (err) {
+      showToast('error', err?.message || 'تعذر حفظ مصاريف الرحلة');
+    } finally {
+      setSavingTransportFeeId(null);
+    }
+  };
 
   const handleUpdateTripShipmentStatus = async (sh, nextStatus, trip) => {
     if (!sh?.trackingNumber || !nextStatus || sh.status === nextStatus) return;
@@ -602,6 +638,88 @@ export default function TripsManager({ onNavigate }) {
                 {/* Expanded Shipments Inside Trip */}
                 {isExpanded && (
                   <div style={{ borderTop: '1px solid var(--card-border)' }}>
+                    <div
+                      style={{
+                        padding: '12px 22px',
+                        background: isBranch ? 'rgba(99,102,241,0.06)' : 'rgba(16,185,129,0.05)',
+                        borderBottom: '1px solid var(--card-border)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '12px',
+                        fontSize: '12px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                        {isBranch && (
+                          <div>
+                            <span style={{ color: 'var(--text-tertiary)' }}>المطلوب من الفرع (شامل كامل الرسوم): </span>
+                            <strong style={{ color: '#10B981', fontSize: '13.5px' }} dir="ltr">{fmt(trip.totalCod)}</strong>
+                          </div>
+                        )}
+                        <div>
+                          <span style={{ color: 'var(--text-tertiary)' }}>{isBranch ? 'إجمالي مكسب التوصيل: ' : 'إجمالي رسوم الرحلة: '}</span>
+                          <strong style={{ color: '#818CF8' }} dir="ltr">{fmt(trip.totalFees)}</strong>
+                        </div>
+                        {trip.transportFee > 0 && (
+                          <div>
+                            <span style={{ color: 'var(--text-tertiary)' }}>صافي الرحلة بعد المصاريف: </span>
+                            <strong style={{ color: '#22D3EE' }} dir="ltr">
+                              {fmt((isBranch ? trip.totalFees : trip.shipments.reduce((s, sh) => s + computeShipmentFinancials(sh).officeCodRevenue, 0)) - trip.transportFee)}
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <label style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                          مصاريف الرحلة (د.ل):
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          className="glass-input"
+                          style={{ width: '84px', padding: '5px 8px', fontSize: '12px' }}
+                          placeholder="0"
+                          value={transportFeeDrafts[trip.id] !== undefined ? transportFeeDrafts[trip.id] : (trip.transportFee > 0 ? String(trip.transportFee) : '')}
+                          onChange={(e) => setTransportFeeDrafts((p) => ({ ...p, [trip.id]: e.target.value }))}
+                        />
+                        <input
+                          type="text"
+                          className="glass-input"
+                          style={{ width: '150px', padding: '5px 8px', fontSize: '11.5px' }}
+                          placeholder="البيان (مثلاً: نقل شكارة)"
+                          value={transportNoteDrafts[trip.id] || ''}
+                          onChange={(e) => setTransportNoteDrafts((p) => ({ ...p, [trip.id]: e.target.value }))}
+                        />
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: 'var(--text-tertiary)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                          <input
+                            type="checkbox"
+                            checked={!!transportDeductSafe[trip.id]}
+                            onChange={(e) => setTransportDeductSafe((p) => ({ ...p, [trip.id]: e.target.checked }))}
+                          />
+                          خصم من الخزينة
+                        </label>
+                        <button
+                          type="button"
+                          disabled={savingTransportFeeId === trip.id}
+                          onClick={() => handleSaveTransportFee(trip)}
+                          style={{
+                            padding: '5px 12px',
+                            borderRadius: '8px',
+                            border: 'none',
+                            background: '#6366F1',
+                            color: '#fff',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            cursor: savingTransportFeeId === trip.id ? 'wait' : 'pointer',
+                          }}
+                        >
+                          {savingTransportFeeId === trip.id ? '...' : 'حفظ في المصاريف'}
+                        </button>
+                      </div>
+                    </div>
                     {trip.notes && (
                       <div
                         style={{
@@ -830,7 +948,20 @@ export default function TripsManager({ onNavigate }) {
                   <div><span>إجمالي الشحنات:</span> <strong>{printTripPayload.shipmentsCount}</strong></div>
                   <div><span>إجمالي البضاعة:</span> <strong dir="ltr">{fmt(totalGoods)}</strong></div>
                   <div><span>إجمالي التوصيل + COD:</span> <strong dir="ltr">{fmt(totalFees)}</strong></div>
-                  <div style={{ color: '#0D7847' }}><span>إجمالي المطلوب تحصيله:</span> <strong dir="ltr">{fmt(totalCollect)}</strong></div>
+                  <div style={{ color: '#0D7847' }}>
+                    <span>
+                      {printTripPayload.assignmentType === 'branch'
+                        ? 'المطلوب من الفرع (شامل كامل الرسوم):'
+                        : 'إجمالي المطلوب تحصيله:'}
+                    </span>{' '}
+                    <strong dir="ltr">{fmt(totalCollect)}</strong>
+                  </div>
+                  {printTripPayload.transportFee > 0 && (
+                    <div>
+                      <span>مصاريف الرحلة:</span>{' '}
+                      <strong dir="ltr">{fmt(printTripPayload.transportFee)}</strong>
+                    </div>
+                  )}
                 </div>
               );
             })()}
