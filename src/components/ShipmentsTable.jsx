@@ -289,7 +289,7 @@ export default function ShipmentsTable({ onNavigate }) {
   const [isProcessingBulkModal, setIsProcessingBulkModal] = useState(false);
 
   const [customStatusesList, setCustomStatusesList] = useState([
-    { key: 'Registered', ar: 'قيد الانتظار / انتظار الموافقة', en: 'Pending Approval' },
+    { key: 'Registered', ar: 'في انتظار الموافقة', en: 'Pending Approval' },
     { key: 'In Warehouse', ar: 'تم الاستلام في المكتب', en: 'Received in Branch' },
     { key: 'Printed', ar: 'تم الطباعة', en: 'Waybill Printed' },
     { key: 'Driver Assigned', ar: 'إسناد المندوب', en: 'Driver Assigned' },
@@ -304,7 +304,11 @@ export default function ShipmentsTable({ onNavigate }) {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setCustomStatusesList(parsed);
+          setCustomStatusesList(parsed.map(st =>
+            st.key === 'Registered'
+              ? { ...st, ar: 'في انتظار الموافقة', en: 'Pending Approval' }
+              : st
+          ));
         }
       } catch (e) {}
     }
@@ -869,6 +873,15 @@ export default function ShipmentsTable({ onNavigate }) {
                 </td>
                 <td>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {shipment.status === 'Registered' && (
+                      <button
+                        onClick={() => updateShipmentStatus(shipment.trackingNumber, 'In Warehouse', shipment.senderCity || 'المكتب', 'تمت الموافقة على الشحنة واستلامها في المكتب', 'Shipment approved and received at office')}
+                        className="text-xs px-2 py-1 rounded-lg border font-semibold cursor-pointer"
+                        style={{ backgroundColor: 'rgba(16,185,129,0.14)', borderColor: 'rgba(16,185,129,0.35)', color: '#10B981' }}
+                      >
+                        {isAr ? 'موافقة واستلام' : 'Approve'}
+                      </button>
+                    )}
                     {shipment.status !== 'Delivered' && (
                       <button onClick={() => handleOpenStatusUpdate(shipment)} className="text-xs px-2 py-1 rounded-lg border font-semibold cursor-pointer" style={{ backgroundColor: 'var(--primary-color)', borderColor: 'transparent', color: '#FFF' }}>
                         {isAr ? 'الحالة' : 'Status'}

@@ -40,7 +40,7 @@ const Icon = {
 function shipmentStatusLabel(status, isAr) {
   if (!isAr) return status || '';
   const map = {
-    Registered: 'قيد الانتظار',
+    Registered: 'في انتظار الموافقة',
     'In Warehouse': 'تم الاستلام في المكتب',
     Printed: 'تم الطباعة',
     'Driver Assigned': 'إسناد المندوب',
@@ -52,23 +52,41 @@ function shipmentStatusLabel(status, isAr) {
   return map[status] || status || '';
 }
 
+const TRIP_SHIPMENT_STATUS_OPTIONS = [
+  { key: 'Registered', ar: 'في انتظار الموافقة', en: 'Pending Approval' },
+  { key: 'In Warehouse', ar: 'تم الاستلام في المكتب', en: 'In Warehouse' },
+  { key: 'Printed', ar: 'تم الطباعة', en: 'Printed' },
+  { key: 'Out for Delivery', ar: 'تم تسليم الشحنة للمندوب', en: 'Out for Delivery' },
+  { key: 'Delivered', ar: 'تم التسليم', en: 'Delivered' },
+  { key: 'Returned', ar: 'مرتجعة / تعذر التسليم', en: 'Returned' },
+];
+
 export default function TripsManager({ onNavigate }) {
   const {
     lang,
     coreTrips,
+    allShipments,
     shipmentsList,
+    branches,
+    effectiveBranchId,
     updateCoreTripStatus,
+    updateShipmentStatus,
   } = useApp();
 
   const isAr = lang === 'ar';
   const fmt = (v) => `${Number(v || 0).toLocaleString('ar-LY')} ${isAr ? 'د.ل' : 'LYD'}`;
   const fmtDateTime = (d) => (d ? new Date(d).toLocaleString('ar-LY') : '—');
+  const getBranchName = (bId) => {
+    if (!bId || bId === 'MAIN') return isAr ? 'المركز الرئيسي' : 'Main HQ';
+    return (branches || []).find((b) => b.id === bId)?.name || bId;
+  };
 
   // Category tabs: 'all' | 'driver' | 'branch'
   const [categoryTab, setCategoryTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedTripId, setExpandedTripId] = useState(null);
   const [printTripPayload, setPrintTripPayload] = useState(null);
+  const [updatingTracking, setUpdatingTracking] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = (type, text) => {
@@ -76,11 +94,13 @@ export default function TripsManager({ onNavigate }) {
     setTimeout(() => setToast(null), 4000);
   };
 
-  // Enrich each trip with its linked shipments and computed totals
+  // Enrich each visible trip with its linked shipments strictly matched by trip.id
+  // (using allShipments so both sending and receiving branches see trip shipments in sync!)
   const enrichedTrips = useMemo(() => {
+    const shipmentPool = Array.isArray(allShipments) && allShipments.length > 0 ? allShipments : (shipmentsList || []);
     return (coreTrips || []).map((trip) => {
-      const tripShipments = (shipmentsList || []).filter((s) => s.tripId === trip.id);
-      const totalCod = tripShipments.reduce((sum, s) => sum + Number(s.price || 0), 0);
+      const tripShipments = shipmentPool.filter((s) => s.tripId === trip.id);
+      const totalCod = tripShipments.reduce((sum, s) => sum + computeShipmentFinancials(s).collectFromReceiver, 0);
       const deliveredCount = tripShipments.filter(
         (s) => s.status === 'Delivered' || s.status === 'تم التسليم'
       ).length;
@@ -92,7 +112,30 @@ export default function TripsManager({ onNavigate }) {
         totalCod,
       };
     });
-  }, [coreTrips, shipmentsList]);
+  }, [coreTrips, allShipments, shipmentsList]);
+
+  const handleUpdateTripShipmentStatus = async (sh, nextStatus, trip) => {
+    if (!sh?.trackingNumber || !nextStatus || sh.status === nextStatus) return;
+    setUpdatingTracking(sh.trackingNumber);
+    try {
+      const locLabel = trip?.assigneeCity || trip?.assigneeName || (isAr ? 'الفرع' : 'Branch');
+      const detailsMap = {
+        Registered: ['تم إرجاع الشحنة إلى حالة في انتظار الموافقة', 'Shipment reverted to pending approval'],
+        'In Warehouse': [`تم استلام الشحنة في ${locLabel}`, `Shipment received at ${locLabel}`],
+        Printed: ['تم طباعة بوليصة الشحنة', 'Waybill printed'],
+        'Out for Delivery': [`الشحنة خارج للتوصيل (${locLabel})`, `Shipment out for delivery (${locLabel})`],
+        Delivered: [`تم تسليم الشحنة للمستلم بنجاح (${locLabel})`, `Shipment delivered successfully (${locLabel})`],
+        Returned: [`تعذر التسليم / شحنة مرتجعة (${locLabel})`, `Delivery failed / Returned (${locLabel})`],
+      };
+      const [detailsAr, detailsEn] = detailsMap[nextStatus] || [`تم تحديث الحالة إلى ${nextStatus}`, `Status updated to ${nextStatus}`];
+      await updateShipmentStatus(sh.trackingNumber, nextStatus, locLabel, detailsAr, detailsEn);
+      showToast('success', `${sh.trackingNumber}: ${shipmentStatusLabel(nextStatus, isAr)}`);
+    } catch (err) {
+      showToast('error', err?.message || 'تعذر تحديث حالة الشحنة');
+    } finally {
+      setUpdatingTracking(null);
+    }
+  };
 
   const driverTrips = useMemo(
     () => enrichedTrips.filter((t) => t.assignmentType === 'driver'),
@@ -465,9 +508,26 @@ export default function TripsManager({ onNavigate }) {
                         }}
                       >
                         <span>
-                          {isBranch ? 'الفرع:' : 'المندوب:'}{' '}
+                          {isBranch ? 'إلى الفرع:' : 'المندوب:'}{' '}
                           <strong style={{ color: 'var(--text-primary)' }}>{trip.assigneeName}</strong>
                         </span>
+                        {isBranch && trip.sourceBranchId && (
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            background: trip.branchId === effectiveBranchId ? 'rgba(245,158,11,0.14)' : 'rgba(59,130,246,0.12)',
+                            color: trip.branchId === effectiveBranchId ? '#F59E0B' : '#3B82F6',
+                          }}>
+                            {trip.branchId === effectiveBranchId
+                              ? `واردة من: ${getBranchName(trip.sourceBranchId)}`
+                              : `مرسلة من: ${getBranchName(trip.sourceBranchId)}`}
+                          </span>
+                        )}
                         {trip.assigneePhone && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }} dir="ltr">
                             {Icon.phone} {trip.assigneePhone}
@@ -572,10 +632,15 @@ export default function TripsManager({ onNavigate }) {
                             <th>المدينة</th>
                             <th>القيمة الإجمالية</th>
                             <th>الحالة</th>
+                            <th>تحديث حالة الشحنة</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {trip.shipments.map((sh, idx) => (
+                          {trip.shipments.map((sh, idx) => {
+                            const isBusy = updatingTracking === sh.trackingNumber;
+                            const isDelivered = sh.status === 'Delivered' || sh.status === 'تم التسليم';
+                            const isReceived = sh.status === 'In Warehouse' || sh.status === 'تم الاستلام';
+                            return (
                             <tr key={sh.trackingNumber}>
                               <td style={{ fontWeight: 700, color: 'var(--text-tertiary)' }}>{idx + 1}</td>
                               <td style={{ fontFamily: 'monospace', fontWeight: 800, color: 'var(--primary-color)' }} dir="ltr">
@@ -585,17 +650,76 @@ export default function TripsManager({ onNavigate }) {
                               <td style={{ fontWeight: 700 }}>{sh.receiverName}</td>
                               <td dir="ltr">{sh.receiverPhone}</td>
                               <td>{sh.receiverCity}</td>
-                              <td style={{ fontWeight: 900 }} dir="ltr">{fmt(sh.price)}</td>
+                              <td style={{ fontWeight: 900 }} dir="ltr">{fmt(computeShipmentFinancials(sh).collectFromReceiver)}</td>
                               <td>
                                 <span className={`badge badge-${(sh.status || '').toLowerCase().replace(/\s+/g, '')}`}>
                                   {shipmentStatusLabel(sh.status, isAr)}
                                 </span>
                               </td>
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  {!isReceived && !isDelivered && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => handleUpdateTripShipmentStatus(sh, 'In Warehouse', trip)}
+                                      style={{
+                                        padding: '4px 9px',
+                                        borderRadius: '7px',
+                                        border: '1px solid rgba(245,158,11,0.35)',
+                                        background: 'rgba(245,158,11,0.12)',
+                                        color: '#F59E0B',
+                                        fontSize: '11px',
+                                        fontWeight: 800,
+                                        cursor: isBusy ? 'wait' : 'pointer',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      تم الاستلام
+                                    </button>
+                                  )}
+                                  {!isDelivered && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => handleUpdateTripShipmentStatus(sh, 'Delivered', trip)}
+                                      style={{
+                                        padding: '4px 9px',
+                                        borderRadius: '7px',
+                                        border: '1px solid rgba(16,185,129,0.35)',
+                                        background: 'rgba(16,185,129,0.12)',
+                                        color: '#10B981',
+                                        fontSize: '11px',
+                                        fontWeight: 800,
+                                        cursor: isBusy ? 'wait' : 'pointer',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      تم التسليم
+                                    </button>
+                                  )}
+                                  <select
+                                    className="glass-input"
+                                    disabled={isBusy}
+                                    value={sh.status || 'Registered'}
+                                    onChange={(e) => handleUpdateTripShipmentStatus(sh, e.target.value, trip)}
+                                    style={{ width: 'auto', padding: '4px 8px', fontSize: '11px', fontWeight: 700, minWidth: '125px' }}
+                                    aria-label={`تحديث حالة ${sh.trackingNumber}`}
+                                  >
+                                    {TRIP_SHIPMENT_STATUS_OPTIONS.map((opt) => (
+                                      <option key={opt.key} value={opt.key}>
+                                        {isAr ? opt.ar : opt.en}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </td>
                             </tr>
-                          ))}
+                            );
+                          })}
                           {trip.shipments.length === 0 && (
                             <tr>
-                              <td colSpan="8" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-tertiary)' }}>
+                              <td colSpan="9" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-tertiary)' }}>
                                 لا توجد شحنات مرتبطة حالياً بهذه الرحلة (قد تكون حُذفت أو أُعيد إسنادها لرحلة أخرى).
                               </td>
                             </tr>

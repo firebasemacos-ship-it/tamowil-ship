@@ -168,7 +168,7 @@ export default function Overview({ onNavigate }) {
     { labelAr: 'تم التسليم', labelEn: 'Delivered', pct: deliveredPct, count: stats.delivered, color: '#10B981' },
     { labelAr: 'خارج للتوصيل', labelEn: 'Out for Delivery', pct: progressPct, count: stats.progress, color: '#3B82F6' },
     { labelAr: 'في المستودع', labelEn: 'In Warehouse', pct: warehousePct, count: stats.warehouse, color: '#F59E0B' },
-    { labelAr: 'مسجلة حديثاً', labelEn: 'Registered', pct: registeredPct, count: stats.registered, color: '#818CF8' },
+    { labelAr: 'في انتظار الموافقة', labelEn: 'Pending Approval', pct: registeredPct, count: stats.registered, color: '#818CF8' },
     { labelAr: 'مرتجع / تعذر التسليم', labelEn: 'Returned', pct: returnedPct, count: stats.returned || 0, color: '#EF4444' },
   ];
 

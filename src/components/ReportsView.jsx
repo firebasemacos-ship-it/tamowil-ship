@@ -36,7 +36,7 @@ export default function ReportsView() {
     { labelAr: 'تم التسليم',     labelEn: 'Delivered',        count: stats.delivered,  color: '#10B981', pct: Math.round((stats.delivered  / (stats.total || 1)) * 100) },
     { labelAr: 'خارج للتوصيل',  labelEn: 'Out for Delivery', count: stats.progress,   color: '#3B82F6', pct: Math.round((stats.progress   / (stats.total || 1)) * 100) },
     { labelAr: 'في المستودع',    labelEn: 'In Warehouse',     count: stats.warehouse,  color: '#F59E0B', pct: Math.round((stats.warehouse  / (stats.total || 1)) * 100) },
-    { labelAr: 'مسجلة',          labelEn: 'Registered',       count: stats.registered, color: '#818CF8', pct: Math.round((stats.registered / (stats.total || 1)) * 100) },
+    { labelAr: 'في انتظار الموافقة', labelEn: 'Pending Approval', count: stats.registered, color: '#818CF8', pct: Math.round((stats.registered / (stats.total || 1)) * 100) },
     { labelAr: 'مرتجعة',         labelEn: 'Returned',         count: stats.returned,   color: '#F87171', pct: Math.round((stats.returned   / (stats.total || 1)) * 100) },
   ];
 

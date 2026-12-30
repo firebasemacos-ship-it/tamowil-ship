@@ -87,7 +87,9 @@ const DEFAULT_META = {
       'SAFE-001': 'MAIN',
       'SAFE-005': 'MAIN'
     }
-  }
+  },
+  branchPricing: {},
+  interBranchSettlements: []
 };
 
 let cachedBranchMeta = null;
@@ -108,7 +110,9 @@ export function getCachedBranchMeta() {
             shipments: { ...(parsed.assignments?.shipments || {}) },
             employees: { ...(parsed.assignments?.employees || {}) },
             safes: { ...DEFAULT_META.assignments.safes, ...(parsed.assignments?.safes || {}) }
-          }
+          },
+          branchPricing: { ...(parsed.branchPricing || {}) },
+          interBranchSettlements: Array.isArray(parsed.interBranchSettlements) ? parsed.interBranchSettlements : []
         };
         return cachedBranchMeta;
       }
@@ -141,7 +145,9 @@ export async function getBranchMeta(forceRemote = false) {
           shipments: { ...localMeta.assignments.shipments, ...(parsed.assignments?.shipments || {}) },
           employees: { ...localMeta.assignments.employees, ...(parsed.assignments?.employees || {}) },
           safes: { ...DEFAULT_META.assignments.safes, ...localMeta.assignments.safes, ...(parsed.assignments?.safes || {}) }
-        }
+        },
+        branchPricing: { ...(parsed.branchPricing || localMeta.branchPricing || {}) },
+        interBranchSettlements: Array.isArray(parsed.interBranchSettlements) ? parsed.interBranchSettlements : (localMeta.interBranchSettlements || [])
       };
       lastMetaSyncTime = now;
       if (typeof window !== 'undefined') {
@@ -250,7 +256,7 @@ export async function saveBranch(branchData) {
         mainSafeId,
         custodySafeId,
         active: branchData.active !== false,
-        permissions: branchData.permissions || ['overview', 'shipments', 'wallet', 'drivers', 'merchants', 'tickets', 'reports', 'safes', 'employees', 'logs'],
+        permissions: branchData.permissions || ['overview', 'shipments', 'wallet', 'drivers', 'merchants', 'tickets', 'reports', 'safes', 'pricing', 'employees', 'logs', 'trips'],
         createdAt: new Date().toISOString()
       };
       branches.push(created);
@@ -269,7 +275,7 @@ export async function saveBranch(branchData) {
       mainSafeId,
       custodySafeId,
       active: branchData.active !== false,
-      permissions: branchData.permissions || ['overview', 'shipments', 'wallet', 'drivers', 'merchants', 'tickets', 'reports', 'safes', 'employees', 'logs'],
+      permissions: branchData.permissions || ['overview', 'shipments', 'wallet', 'drivers', 'merchants', 'tickets', 'reports', 'safes', 'pricing', 'employees', 'logs', 'trips'],
       createdAt: new Date().toISOString()
     };
     branches.push(created);
@@ -668,10 +674,10 @@ export async function updateShipmentStatus(trackingNumber, newStatus, location, 
         });
       }
 
-      // 2. Automatically Record Net COD Value into the appropriate Drivers Custody Safe (HQ or Branch)
+      // 2. Automatically Record Net COD Value into the collecting branch's Drivers Custody Safe (HQ or Branch)
       const meta = await getBranchMeta();
-      const shBranchId = resolveShipmentBranchId(sh, meta);
-      const targetCustodySafeId = getBranchCustodySafeId(shBranchId, meta);
+      const collectingBranchId = sh.assigned_branch_id || resolveShipmentBranchId(sh, meta);
+      const targetCustodySafeId = getBranchCustodySafeId(collectingBranchId, meta);
       const { data: existingSafeTx } = await supabase
         .from('safe_transactions')
         .select('id')
@@ -1300,20 +1306,106 @@ export async function getDriverSettlements() {
   }));
 }
 
-// ─── City Pricing ─────────────────────────────────────────────
+// ─── City Pricing (HQ Global + Per-Branch Independent Overrides) ────────
 
 export async function getCityPricing() {
   const { data, error } = await supabase.from('city_pricing').select('*');
   if (error) return [];
   return data.map(c => ({
-    city: c.city,
+    city: String(c.city || '').trim(),
+    rawCity: c.city,
     fee: Number(c.fee),
     codFee: Number(c.cod_fee),
     active: !!c.active
   }));
 }
 
-export async function updateCityFee(city, fee, codFee) {
+export async function getBranchPricingOverrides() {
+  const meta = await getBranchMeta();
+  return meta.branchPricing || {};
+}
+
+export async function getInterBranchSettlements() {
+  const meta = await getBranchMeta();
+  return Array.isArray(meta.interBranchSettlements) ? meta.interBranchSettlements : [];
+}
+
+const inFlightInterBranchSettlements = new Set();
+
+export async function settleBetweenBranches({ fromBranchId, toBranchId, fromSafeId, toSafeId, amount, note, actor = 'المدير العام' }) {
+  const amtVal = Number(amount || 0);
+  if (!fromBranchId || !toBranchId || amtVal <= 0) {
+    throw new Error('يرجى التحقق من بيانات الفروع والمبلغ المطلوب تسويته');
+  }
+  const lockKey = `${fromBranchId}_${toBranchId}_${amtVal}`;
+  if (inFlightInterBranchSettlements.has(lockKey)) {
+    return getInterBranchSettlements();
+  }
+  inFlightInterBranchSettlements.add(lockKey);
+
+  try {
+    const meta = await getBranchMeta(true);
+    const resolvedFromSafeId = fromSafeId || getBranchCustodySafeId(fromBranchId, meta);
+    const resolvedToSafeId = toSafeId || getBranchMainSafeId(toBranchId, meta);
+    const fromName = fromBranchId === 'MAIN' ? 'المركز الرئيسي' : ((meta.branches || []).find(b => b.id === fromBranchId)?.name || fromBranchId);
+    const toName = toBranchId === 'MAIN' ? 'المركز الرئيسي' : ((meta.branches || []).find(b => b.id === toBranchId)?.name || toBranchId);
+    const refId = `IBSTL-${Date.now()}`;
+
+    await recordSafeTransaction({
+      safeId: resolvedFromSafeId,
+      type: 'transfer_out',
+      amount: amtVal,
+      description: `تسوية مالية صادرة من (${fromName}) إلى (${toName})${note ? ` — ${note}` : ''}`,
+      ref: refId
+    });
+
+    await recordSafeTransaction({
+      safeId: resolvedToSafeId,
+      type: 'transfer_in',
+      amount: amtVal,
+      description: `تسوية مالية واردة من (${fromName}) إلى (${toName})${note ? ` — ${note}` : ''}`,
+      ref: refId
+    });
+
+    const list = Array.isArray(meta.interBranchSettlements) ? [...meta.interBranchSettlements] : [];
+    list.unshift({
+      id: refId,
+      fromBranchId,
+      toBranchId,
+      fromBranchName: fromName,
+      toBranchName: toName,
+      fromSafeId: resolvedFromSafeId,
+      toSafeId: resolvedToSafeId,
+      amount: amtVal,
+      note: note || '',
+      actor,
+      date: new Date().toISOString()
+    });
+    meta.interBranchSettlements = list;
+    await saveBranchMeta(meta);
+    return list;
+  } finally {
+    inFlightInterBranchSettlements.delete(lockKey);
+  }
+}
+
+export async function updateCityFee(city, fee, codFee, branchId = 'MAIN') {
+  const cleanCity = String(city || '').trim();
+  if (branchId && branchId !== 'MAIN') {
+    const meta = await getBranchMeta(true);
+    const bp = { ...(meta.branchPricing || {}) };
+    const list = Array.isArray(bp[branchId]) ? [...bp[branchId]] : [];
+    const idx = list.findIndex(c => String(c.city || '').trim() === cleanCity);
+    if (idx !== -1) {
+      list[idx] = { ...list[idx], city: cleanCity, fee: Number(fee), codFee: Number(codFee) };
+    } else {
+      list.push({ city: cleanCity, fee: Number(fee), codFee: Number(codFee), active: true });
+    }
+    bp[branchId] = list;
+    meta.branchPricing = bp;
+    await saveBranchMeta(meta);
+    return getBranchPricingOverrides();
+  }
   await supabase
     .from('city_pricing')
     .update({ fee: Number(fee), cod_fee: Number(codFee) })
@@ -1321,7 +1413,30 @@ export async function updateCityFee(city, fee, codFee) {
   return getCityPricing();
 }
 
-export async function toggleCityActive(city) {
+export async function toggleCityActive(city, branchId = 'MAIN') {
+  const cleanCity = String(city || '').trim();
+  if (branchId && branchId !== 'MAIN') {
+    const meta = await getBranchMeta(true);
+    const bp = { ...(meta.branchPricing || {}) };
+    const list = Array.isArray(bp[branchId]) ? [...bp[branchId]] : [];
+    const idx = list.findIndex(c => String(c.city || '').trim() === cleanCity);
+    if (idx !== -1) {
+      list[idx] = { ...list[idx], active: !list[idx].active };
+    } else {
+      const hqList = await getCityPricing();
+      const hqMatch = hqList.find(c => c.city === cleanCity);
+      list.push({
+        city: cleanCity,
+        fee: Number(hqMatch?.fee || 0),
+        codFee: Number(hqMatch?.codFee || 0),
+        active: hqMatch ? !hqMatch.active : false
+      });
+    }
+    bp[branchId] = list;
+    meta.branchPricing = bp;
+    await saveBranchMeta(meta);
+    return getBranchPricingOverrides();
+  }
   const { data: c } = await supabase.from('city_pricing').select('active').eq('city', city).single();
   if (c) {
     await supabase.from('city_pricing').update({ active: !c.active }).eq('city', city);
@@ -1335,17 +1450,41 @@ export async function deleteDriver(id) {
   return getDrivers();
 }
 
-export async function addCity(city, fee, codFee) {
+export async function addCity(city, fee, codFee, branchId = 'MAIN') {
+  const cleanCity = String(city || '').trim();
+  if (branchId && branchId !== 'MAIN') {
+    const meta = await getBranchMeta(true);
+    const bp = { ...(meta.branchPricing || {}) };
+    const list = Array.isArray(bp[branchId]) ? [...bp[branchId]] : [];
+    const idx = list.findIndex(c => String(c.city || '').trim() === cleanCity);
+    const entry = { city: cleanCity, fee: Number(fee), codFee: Number(codFee || 0), active: true };
+    if (idx !== -1) list[idx] = entry;
+    else list.push(entry);
+    bp[branchId] = list;
+    meta.branchPricing = bp;
+    await saveBranchMeta(meta);
+    return getBranchPricingOverrides();
+  }
   await supabase.from('city_pricing').insert({
-    city,
+    city: cleanCity,
     fee: Number(fee),
-    cod_fee: Number(codFee),
+    cod_fee: Number(codFee || 0),
     active: true
   });
   return getCityPricing();
 }
 
-export async function deleteCity(cityName) {
+export async function deleteCity(cityName, branchId = 'MAIN') {
+  const cleanCity = String(cityName || '').trim();
+  if (branchId && branchId !== 'MAIN') {
+    const meta = await getBranchMeta(true);
+    const bp = { ...(meta.branchPricing || {}) };
+    const list = Array.isArray(bp[branchId]) ? bp[branchId].filter(c => String(c.city || '').trim() !== cleanCity) : [];
+    bp[branchId] = list;
+    meta.branchPricing = bp;
+    await saveBranchMeta(meta);
+    return getBranchPricingOverrides();
+  }
   const { error } = await supabase.from('city_pricing').delete().eq('city', cityName);
   if (error) console.error('deleteCity error:', error);
   return getCityPricing();
@@ -1564,6 +1703,7 @@ export async function getSafeTransactions() {
     const isUniqueRefOp =
       refStr.startsWith('TO-') ||
       refStr.startsWith('STL-') ||
+      refStr.startsWith('IBSTL-') ||
       refStr.startsWith('PAY-') ||
       refStr.startsWith('TXN-') ||
       refStr.startsWith('TX-') ||
@@ -1646,7 +1786,7 @@ export async function getSafes() {
   try {
     const { data: deliveredShipments } = await supabase
       .from('shipments')
-      .select('tracking_number, price, product_price, delivery_fee, cod_fee, free_service, status, delivery_charge_on, merchant_id, assigned_driver_id')
+      .select('tracking_number, price, product_price, delivery_fee, cod_fee, free_service, status, delivery_charge_on, merchant_id, assigned_driver_id, assigned_branch_id')
       .in('status', ['Delivered', 'تم التسليم']);
 
     if (deliveredShipments && deliveredShipments.length > 0) {
@@ -1659,8 +1799,8 @@ export async function getSafes() {
         if (recordedDepositRefs.has(trk) || syncingSafeShipmentRefs.has(trk)) continue;
         syncingSafeShipmentRefs.add(trk);
         try {
-          const shBranchId = resolveShipmentBranchId(sh, meta);
-          const targetCustodySafeId = getBranchCustodySafeId(shBranchId, meta);
+          const collectingBranchId = sh.assigned_branch_id || resolveShipmentBranchId(sh, meta);
+          const targetCustodySafeId = getBranchCustodySafeId(collectingBranchId, meta);
           const safeObj = safes.find(s => s.id === targetCustodySafeId);
 
           const { data: dbCheck } = await supabase

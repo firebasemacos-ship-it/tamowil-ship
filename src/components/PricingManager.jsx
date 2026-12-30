@@ -4,8 +4,9 @@ import { useApp } from '@/context/AppContext';
 import { PrintPortal, PrintHeader } from './PrintPortal';
 
 export default function PricingManager() {
-  const { lang, cityPricing: pricing, updateCityFee, toggleCityActive, addCity, deleteCity } = useApp();
+  const { lang, cityPricing: pricing, effectiveBranchId, activeBranchObj, updateCityFee, toggleCityActive, addCity, deleteCity } = useApp();
   const isAr = lang === 'ar';
+  const isBranchScope = effectiveBranchId && effectiveBranchId !== 'MAIN';
 
   const [searchQuery, setSearchQuery] = useState('');
   const [editing, setEditing] = useState(null); // city name being edited
@@ -32,8 +33,8 @@ export default function PricingManager() {
   );
 
   const activeCount   = pricing.filter(c => c.active).length;
-  const avgFee        = Math.round(pricing.filter(c => c.active).reduce((s, c) => s + c.fee, 0) / (activeCount || 1));
-  const maxFee        = Math.max(...pricing.map(c => c.fee));
+  const avgFee        = Math.round(pricing.filter(c => c.active).reduce((s, c) => s + Number(c.fee || 0), 0) / (activeCount || 1));
+  const maxFee        = pricing.length > 0 ? Math.max(...pricing.map(c => Number(c.fee || 0))) : 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
@@ -41,8 +42,18 @@ export default function PricingManager() {
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h1 className="title-large">{isAr ? 'إدارة أسعار التوصيل' : 'Delivery Pricing'}</h1>
-          <p className="subtitle">{isAr ? 'تحديد رسوم التوصيل وخدمة COD لكل مدينة.' : 'Set delivery and COD fees per city.'}</p>
+          <h1 className="title-large">
+            {isAr
+              ? (isBranchScope ? `أسعار التوصيل — ${activeBranchObj?.name || effectiveBranchId}` : 'إدارة أسعار التوصيل (المركز الرئيسي)')
+              : (isBranchScope ? `Delivery Pricing — ${activeBranchObj?.name || effectiveBranchId}` : 'Delivery Pricing (HQ)')}
+          </h1>
+          <p className="subtitle">
+            {isAr
+              ? (isBranchScope
+                  ? 'قائمة أسعار مستقلة تماماً لهذا الفرع. المدن التي لم يُحدد لها سعر خاص تستخدم سعر المركز الرئيسي الافتراضي تلقائياً دون التأثير على المركز أو الفروع الأخرى.'
+                  : 'تحديد رسوم التوصيل وخدمة COD لكل مدينة على مستوى المركز الرئيسي.')
+              : 'Set delivery and COD fees per city.'}
+          </p>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button className="glass-button" style={{ background: '#6366F1' }} onClick={() => window.print()}>
@@ -115,7 +126,21 @@ export default function PricingManager() {
           <tbody>
             {filteredPricing.map(c => (
               <tr key={c.city} style={{ opacity: c.active ? 1 : 0.5 }}>
-                <td style={{ fontWeight: 700 }}>{c.city}</td>
+                <td style={{ fontWeight: 700 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span>{c.city}</span>
+                    {isBranchScope && c.isFallback && (
+                      <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '6px', background: 'rgba(148,163,184,0.16)', color: '#94A3B8', border: '1px solid rgba(148,163,184,0.28)' }}>
+                        {isAr ? 'افتراضي من المركز' : 'HQ Default'}
+                      </span>
+                    )}
+                    {isBranchScope && c.isOverride && (
+                      <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '6px', background: 'rgba(99,102,241,0.14)', color: '#818CF8', border: '1px solid rgba(99,102,241,0.3)' }}>
+                        {isAr ? 'سعر خاص بالفرع' : 'Branch Custom'}
+                      </span>
+                    )}
+                  </div>
+                </td>
                 <td>
                   {editing === c.city ? (
                     <input type="number" className="glass-input" value={editFee} onChange={e => setEditFee(e.target.value)} style={{ width: '90px', padding: '6px 10px' }} />
@@ -147,16 +172,21 @@ export default function PricingManager() {
                       <button onClick={() => startEdit(c)} style={{ padding: '5px 12px', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'transparent', color: 'var(--text-secondary)', fontWeight: 600, fontSize: '11px', cursor: 'pointer' }}>
                         <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{display:'inline',marginInlineEnd:'4px'}}><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> {isAr ? 'تعديل' : 'Edit'}
                       </button>
-                      <button 
-                        onClick={() => {
-                          if (confirm(isAr ? `هل أنت متأكد من حذف مدينة (${c.city})؟` : `Delete city ${c.city}?`)) {
-                            deleteCity(c.city);
-                          }
-                        }} 
-                        style={{ padding: '5px 12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.1)', color: '#EF4444', fontWeight: 600, fontSize: '11px', cursor: 'pointer' }}
-                      >
-                        {isAr ? 'حذف' : 'Delete'}
-                      </button>
+                      {(!isBranchScope || c.isOverride) && (
+                        <button 
+                          onClick={() => {
+                            const msg = isBranchScope
+                              ? `هل تريد حذف السعر الخاص لمدينة (${c.city}) والعودة للسعر الافتراضي للمركز الرئيسي؟`
+                              : (isAr ? `هل أنت متأكد من حذف مدينة (${c.city})؟` : `Delete city ${c.city}?`);
+                            if (confirm(msg)) {
+                              deleteCity(c.city);
+                            }
+                          }} 
+                          style={{ padding: '5px 12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.1)', color: '#EF4444', fontWeight: 600, fontSize: '11px', cursor: 'pointer' }}
+                        >
+                          {isBranchScope ? (isAr ? 'استعادة الافتراضي' : 'Reset') : (isAr ? 'حذف' : 'Delete')}
+                        </button>
+                      )}
                     </div>
                   )}
                 </td>

@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
+import { computeShipmentFinancials } from '@/services/mockData';
 
 const Svg = ({ children, size = 16, ...p }) => (
   <svg width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2"
@@ -40,6 +41,7 @@ const PERM_OPTIONS = [
   { id: 'safes', ar: 'الخزائن المالية للفرع', en: 'Branch Safes' },
   { id: 'reports', ar: 'التقارير المالية', en: 'Financial Reports' },
   { id: 'employees', ar: 'موظفو الفرع', en: 'Branch Staff' },
+  { id: 'pricing', ar: 'أسعار التوصيل الخاصة بالفرع', en: 'Branch Delivery Pricing' },
   { id: 'tickets', ar: 'تذاكر الدعم', en: 'Support Tickets' },
   { id: 'logs', ar: 'سجل حركات الفرع (Log)', en: 'Branch Audit Log' },
   { id: 'partners', ar: 'الجهات المتعاونة', en: 'Cooperating Entities' },
@@ -65,6 +67,8 @@ export default function BranchesManager() {
     allSafes,
     allSafeTransactions,
     allEmployees,
+    interBranchSettlements,
+    settleBetweenBranches,
     addMerchant,
     addDriver,
     saveEmployee,
@@ -93,6 +97,96 @@ export default function BranchesManager() {
 
   const [assignMerchantId, setAssignMerchantId] = useState('');
   const [assignDriverId, setAssignDriverId] = useState('');
+
+  // Inter-Branch Settlement Modal state (small safe selector: custody [default] | main)
+  const [ibSettleModal, setIbSettleModal] = useState(null);
+  const [ibSettleForm, setIbSettleForm] = useState({ amount: '', note: '', safeType: 'custody' });
+  const [ibSettleBusy, setIbSettleBusy] = useState(false);
+
+  const getBranchLabel = (bId) => {
+    if (!bId || bId === 'MAIN') return isAr ? 'المركز الرئيسي' : 'Main HQ';
+    return (branches || []).find(b => b.id === bId)?.name || bId;
+  };
+
+  // Compute Inter-Branch Receivables / Payables automatically from delivered cross-branch shipments
+  const interBranchLedger = useMemo(() => {
+    const map = new Map();
+    const ensureRow = (fromB, toB) => {
+      const key = `${fromB}__${toB}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          fromBranchId: fromB, // Branch holding the collected cash (owes money)
+          toBranchId: toB,     // Sending/owner branch (owed money)
+          fromBranchName: getBranchLabel(fromB),
+          toBranchName: getBranchLabel(toB),
+          deliveredCount: 0,
+          totalCollected: 0,
+          totalSettled: 0,
+        });
+      }
+      return map.get(key);
+    };
+
+    for (const s of (allShipments || [])) {
+      const isDelivered = s.status === 'Delivered' || s.status === 'تم التسليم';
+      if (!isDelivered) continue;
+      const ownerBranchId = s.branchId || 'MAIN';
+      const collectorBranchId = s.assignedBranchId || ownerBranchId;
+      if (collectorBranchId === ownerBranchId) continue;
+      const fin = computeShipmentFinancials(s);
+      if (fin.driverOwes <= 0) continue;
+      const row = ensureRow(collectorBranchId, ownerBranchId);
+      row.deliveredCount += 1;
+      row.totalCollected += fin.driverOwes;
+    }
+
+    for (const st of (interBranchSettlements || [])) {
+      if (!st.fromBranchId || !st.toBranchId) continue;
+      const row = ensureRow(st.fromBranchId, st.toBranchId);
+      row.totalSettled += Number(st.amount || 0);
+    }
+
+    return Array.from(map.values()).map(r => ({
+      ...r,
+      pendingBalance: Math.max(0, r.totalCollected - r.totalSettled),
+    }));
+  }, [allShipments, interBranchSettlements, branches, isAr]);
+
+  const handleConfirmInterBranchSettle = async (e) => {
+    e.preventDefault();
+    if (!ibSettleModal) return;
+    const amt = Number(ibSettleForm.amount || 0);
+    if (amt <= 0) return;
+
+    const fromBranchSafes = (allSafes || []).filter(s => (s.branchId || 'MAIN') === ibSettleModal.fromBranchId);
+    const toBranchSafes = (allSafes || []).filter(s => (s.branchId || 'MAIN') === ibSettleModal.toBranchId);
+    const custodySafe = fromBranchSafes.find(s => s.isCustodySafe);
+    const mainSafe = fromBranchSafes.find(s => s.isMainSafe && !s.isCustodySafe) || fromBranchSafes.find(s => !s.isCustodySafe);
+    const fromSafeId = ibSettleForm.safeType === 'main'
+      ? (mainSafe?.id || `SAFE-MAIN-${ibSettleModal.fromBranchId}`)
+      : (custodySafe?.id || `SAFE-CUST-${ibSettleModal.fromBranchId}`);
+    const toMainSafe = toBranchSafes.find(s => s.isMainSafe && !s.isCustodySafe) || toBranchSafes.find(s => !s.isCustodySafe);
+    const toSafeId = ibSettleModal.toBranchId === 'MAIN' ? 'SAFE-001' : (toMainSafe?.id || `SAFE-MAIN-${ibSettleModal.toBranchId}`);
+
+    setIbSettleBusy(true);
+    try {
+      await settleBetweenBranches({
+        fromBranchId: ibSettleModal.fromBranchId,
+        toBranchId: ibSettleModal.toBranchId,
+        fromSafeId,
+        toSafeId,
+        amount: amt,
+        note: ibSettleForm.note || '',
+      });
+      setIbSettleModal(null);
+      setIbSettleForm({ amount: '', note: '', safeType: 'custody' });
+    } catch (err) {
+      alert(err?.message || 'تعذر تنفيذ التسوية بين الفروع');
+    } finally {
+      setIbSettleBusy(false);
+    }
+  };
 
   const [branchForm, setBranchForm] = useState({
     id: '',
@@ -1205,6 +1299,210 @@ export default function BranchesManager() {
           </div>
         ))}
       </div>
+
+      {/* ══════════ INTER-BRANCH SETTLEMENTS LEDGER ══════════ */}
+      <div className="glass-card" style={{ padding: '22px', borderRadius: '20px', border: '1px solid rgba(16,185,129,0.28)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+          <div>
+            <h2 style={{ margin: 0, fontWeight: 900, fontSize: '16px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {Icon.settlement} {isAr ? 'التسويات والذمم المالية بين الفروع' : 'Inter-Branch Settlements & Ledger'}
+            </h2>
+            <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
+              {isAr
+                ? 'تظهر هنا المبالغ المحصّلة من شحنات رحلات الفروع بعد التسليم، بحيث يُعرف بدقة كم يطلب كل فرع من الآخر مع زر توريد وتسوية مباشر.'
+                : 'Cross-branch COD amounts collected after delivery, showing exact receivables between branches.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="table-wrapper" tabIndex={0} role="region" aria-label="كشف الذمم بين الفروع">
+          <table className="custom-table">
+            <thead>
+              <tr>
+                <th>{isAr ? 'الفرع المحصّل (مدين)' : 'Collecting Branch'}</th>
+                <th>{isAr ? 'الفرع المرسل / المالك (دائن)' : 'Owner Branch'}</th>
+                <th>{isAr ? 'شحنات مسلمة' : 'Delivered'}</th>
+                <th>{isAr ? 'إجمالي المحصّل بالنيابة' : 'Collected'}</th>
+                <th>{isAr ? 'تم توريده' : 'Settled'}</th>
+                <th>{isAr ? 'المتبقي المستحق' : 'Pending'}</th>
+                <th>{isAr ? 'إجراء' : 'Action'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {interBranchLedger.map(row => (
+                <tr key={row.key}>
+                  <td style={{ fontWeight: 800 }}>{row.fromBranchName}</td>
+                  <td style={{ fontWeight: 800, color: 'var(--primary-color)' }}>{row.toBranchName}</td>
+                  <td style={{ fontWeight: 700 }}>{row.deliveredCount}</td>
+                  <td style={{ fontWeight: 700 }} dir="ltr">{fmt(row.totalCollected)}</td>
+                  <td style={{ fontWeight: 700, color: '#10B981' }} dir="ltr">{fmt(row.totalSettled)}</td>
+                  <td style={{ fontWeight: 900, color: row.pendingBalance > 0 ? '#EF4444' : '#10B981' }} dir="ltr">
+                    {fmt(row.pendingBalance)}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      disabled={row.pendingBalance <= 0}
+                      onClick={() => {
+                        setIbSettleModal(row);
+                        setIbSettleForm({ amount: String(row.pendingBalance), note: '', safeType: 'custody' });
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '9px',
+                        border: 'none',
+                        cursor: row.pendingBalance > 0 ? 'pointer' : 'not-allowed',
+                        background: row.pendingBalance > 0 ? '#10B981' : 'rgba(128,128,128,0.12)',
+                        color: row.pendingBalance > 0 ? '#fff' : 'var(--text-tertiary)',
+                        fontWeight: 800,
+                        fontSize: '11.5px',
+                      }}
+                    >
+                      {isAr ? 'تسوية وتحويل' : 'Settle'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {interBranchLedger.length === 0 && (
+                <tr>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '20px', color: 'var(--text-tertiary)' }}>
+                    {isAr ? 'لا توجد ذمم مالية معلقة بين الفروع حالياً.' : 'No inter-branch receivables yet.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {(interBranchSettlements || []).length > 0 && (
+          <div style={{ marginTop: '18px', borderTop: '1px solid var(--card-border)', paddingTop: '14px' }}>
+            <h4 style={{ margin: '0 0 10px', fontSize: '13px', fontWeight: 800, color: 'var(--text-secondary)' }}>
+              {isAr ? 'سجل التحويلات والتسويات السابقة بين الفروع' : 'Inter-Branch Settlement History'}
+            </h4>
+            <div className="table-wrapper">
+              <table className="custom-table">
+                <thead>
+                  <tr>
+                    <th>{isAr ? 'المرجع' : 'Ref'}</th>
+                    <th>{isAr ? 'من فرع' : 'From'}</th>
+                    <th>{isAr ? 'إلى فرع' : 'To'}</th>
+                    <th>{isAr ? 'المبلغ' : 'Amount'}</th>
+                    <th>{isAr ? 'ملاحظات' : 'Note'}</th>
+                    <th>{isAr ? 'التاريخ' : 'Date'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(interBranchSettlements || []).slice(0, 15).map(st => (
+                    <tr key={st.id}>
+                      <td style={{ fontFamily: 'monospace', fontWeight: 800 }} dir="ltr">{st.id}</td>
+                      <td>{st.fromBranchName}</td>
+                      <td>{st.toBranchName}</td>
+                      <td style={{ fontWeight: 900, color: '#10B981' }} dir="ltr">{fmt(st.amount)}</td>
+                      <td>{st.note || '—'}</td>
+                      <td style={{ fontSize: '11.5px', color: 'var(--text-tertiary)' }}>{st.date ? new Date(st.date).toLocaleString('ar-LY') : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Inter-Branch Settlement Modal */}
+      {ibSettleModal && (
+        <div className="modal-overlay" onClick={() => setIbSettleModal(null)}>
+          <div className="modal-content glass-panel" style={{ padding: '26px', maxWidth: '460px', width: '94%' }} onClick={e => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 12px', fontSize: '17px', fontWeight: 900, color: 'var(--text-primary)' }}>
+              {isAr ? 'تسوية وتحويل رصيد بين الفروع' : 'Inter-Branch Settlement'}
+            </h3>
+            <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginBottom: '16px', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--card-border)' }}>
+              <div>{isAr ? 'من:' : 'From:'} <strong>{ibSettleModal.fromBranchName}</strong></div>
+              <div>{isAr ? 'إلى:' : 'To:'} <strong>{ibSettleModal.toBranchName}</strong></div>
+              <div>{isAr ? 'المتبقي المستحق:' : 'Pending:'} <strong style={{ color: '#EF4444' }} dir="ltr">{fmt(ibSettleModal.pendingBalance)}</strong></div>
+            </div>
+            <form onSubmit={handleConfirmInterBranchSettle} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {/* Small toggle button letting employee pick source safe */}
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                  {isAr ? 'اختر الخزينة المصدر للتحويل:' : 'Source Safe:'}
+                </label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setIbSettleForm(p => ({ ...p, safeType: 'custody' }))}
+                    style={{
+                      flex: 1,
+                      padding: '8px 10px',
+                      borderRadius: '9px',
+                      fontSize: '11.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      border: ibSettleForm.safeType === 'custody' ? '1.5px solid #10B981' : '1px solid var(--card-border)',
+                      background: ibSettleForm.safeType === 'custody' ? 'rgba(16,185,129,0.14)' : 'transparent',
+                      color: ibSettleForm.safeType === 'custody' ? '#10B981' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {isAr ? 'خزينة عُهد الفرع' : 'Branch Custody'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIbSettleForm(p => ({ ...p, safeType: 'main' }))}
+                    style={{
+                      flex: 1,
+                      padding: '8px 10px',
+                      borderRadius: '9px',
+                      fontSize: '11.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      border: ibSettleForm.safeType === 'main' ? '1.5px solid #6366F1' : '1px solid var(--card-border)',
+                      background: ibSettleForm.safeType === 'main' ? 'rgba(99,102,241,0.14)' : 'transparent',
+                      color: ibSettleForm.safeType === 'main' ? '#818CF8' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {isAr ? 'الخزينة الرئيسية للفرع' : 'Branch Main Safe'}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                  {isAr ? 'المبلغ المطلوب تحويله (د.ل)' : 'Amount (LYD)'}
+                </label>
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  max={ibSettleModal.pendingBalance}
+                  step="any"
+                  className="glass-input"
+                  value={ibSettleForm.amount}
+                  onChange={e => setIbSettleForm(p => ({ ...p, amount: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                  {isAr ? 'ملاحظات (اختياري)' : 'Note'}
+                </label>
+                <input
+                  type="text"
+                  className="glass-input"
+                  placeholder={isAr ? 'مثال: توريد نقدي للخزينة الرئيسية' : 'Cash handover note'}
+                  value={ibSettleForm.note}
+                  onChange={e => setIbSettleForm(p => ({ ...p, note: e.target.value }))}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '6px' }}>
+                <button type="button" onClick={() => setIbSettleModal(null)} style={{ padding: '9px 18px', borderRadius: '10px', border: '1px solid var(--card-border)', background: 'transparent', color: 'var(--text-secondary)', fontWeight: 700, cursor: 'pointer' }}>
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button type="submit" disabled={ibSettleBusy} className="glass-button" style={{ background: '#10B981' }}>
+                  {ibSettleBusy ? (isAr ? 'جاري التحويل...' : 'Processing...') : (isAr ? 'تأكيد التحويل والتسوية' : 'Confirm Settlement')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Branch Modal */}
       {showModal && (

@@ -134,6 +134,8 @@ export function AppProvider({ children }) {
   const [drivers, setDrivers] = useState([]);
   const [driverSettlements, setDriverSettlements] = useState([]);
   const [cityPricing, setCityPricing] = useState([]);
+  const [branchPricingOverrides, setBranchPricingOverrides] = useState({});
+  const [interBranchSettlements, setInterBranchSettlements] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [dashboardStats, setDashboardStats] = useState({
     total: 0, delivered: 0, progress: 0, warehouse: 0, registered: 0, returned: 0,
@@ -189,6 +191,8 @@ export function AppProvider({ children }) {
         driversData,
         settlementsData,
         pricingData,
+        branchPricingData,
+        interBranchSettlementsData,
         ticketsData,
         statsData,
         employeesData,
@@ -205,6 +209,8 @@ export function AppProvider({ children }) {
         db.getDrivers(),
         db.getDriverSettlements(),
         db.getCityPricing(),
+        db.getBranchPricingOverrides(),
+        db.getInterBranchSettlements(),
         db.getTickets(),
         db.getDashboardStats(),
         db.getEmployees(),
@@ -222,6 +228,8 @@ export function AppProvider({ children }) {
       setDrivers(driversData);
       setDriverSettlements(settlementsData);
       setCityPricing(pricingData);
+      setBranchPricingOverrides(branchPricingData || {});
+      setInterBranchSettlements(Array.isArray(interBranchSettlementsData) ? interBranchSettlementsData : []);
       setTickets(ticketsData);
       setDashboardStats(statsData);
       setEmployees(employeesData);
@@ -249,7 +257,13 @@ export function AppProvider({ children }) {
     if (set.has('txLog')) tasks.push(db.getTransactionLog().then(setTransactionLog));
     if (set.has('drivers')) tasks.push(db.getDrivers().then(setDrivers));
     if (set.has('settlements')) tasks.push(db.getDriverSettlements().then(setDriverSettlements));
-    if (set.has('pricing')) tasks.push(db.getCityPricing().then(setCityPricing));
+    if (set.has('pricing')) {
+      tasks.push(db.getCityPricing().then(setCityPricing));
+      tasks.push(db.getBranchPricingOverrides().then((d) => setBranchPricingOverrides(d || {})));
+    }
+    if (set.has('branches')) {
+      tasks.push(db.getInterBranchSettlements().then((d) => setInterBranchSettlements(Array.isArray(d) ? d : [])));
+    }
     if (set.has('tickets')) tasks.push(db.getTickets().then(setTickets));
     if (set.has('stats')) tasks.push(db.getDashboardStats().then(setDashboardStats));
     if (set.has('employees')) tasks.push(db.getEmployees().then(setEmployees));
@@ -527,6 +541,41 @@ export function AppProvider({ children }) {
   const scopedTickets = tickets.filter(t => matchesActiveBranch(t.branchId));
   const scopedCoreTrips = coreTrips.filter(t => matchesActiveBranch(t.sourceBranchId) || (effectiveBranchId !== 'MAIN' && t.branchId === effectiveBranchId));
 
+  // Per-branch delivery pricing with HQ fallback for cities not overridden by the branch
+  const scopedCityPricing = (() => {
+    const hqList = (cityPricing || []).map(c => ({
+      ...c,
+      city: String(c.city || '').trim(),
+      isOverride: false,
+      isFallback: false,
+    }));
+    if (!effectiveBranchId || effectiveBranchId === 'MAIN') {
+      return hqList;
+    }
+    const overrides = Array.isArray(branchPricingOverrides?.[effectiveBranchId])
+      ? branchPricingOverrides[effectiveBranchId]
+      : [];
+    const overrideMap = new Map();
+    overrides.forEach((o) => {
+      const k = String(o.city || '').trim();
+      if (k) overrideMap.set(k, { ...o, city: k, isOverride: true, isFallback: false });
+    });
+    const merged = [];
+    const seen = new Set();
+    for (const hqCity of hqList) {
+      seen.add(hqCity.city);
+      if (overrideMap.has(hqCity.city)) {
+        merged.push(overrideMap.get(hqCity.city));
+      } else {
+        merged.push({ ...hqCity, isOverride: false, isFallback: true });
+      }
+    }
+    for (const [k, ov] of overrideMap.entries()) {
+      if (!seen.has(k)) merged.push(ov);
+    }
+    return merged;
+  })();
+
   // Scoped Cooperating Entities (Standalone Module, Branch-Aware)
   const scopedCoopPartners = (partnersBundle.partners || []).filter(p => matchesActiveBranch(p.branchId));
   const scopedCoopPartnerIds = new Set(scopedCoopPartners.map(p => p.id));
@@ -562,7 +611,7 @@ export function AppProvider({ children }) {
     delivered: deliveredShipments.length,
     progress: filteredShipments.filter(s => s.status === 'Out for Delivery' || s.status === 'قيد التوصيل').length,
     warehouse: filteredShipments.filter(s => s.status === 'In Warehouse' || s.status === 'في المخزن' || s.status === 'Printed').length,
-    registered: filteredShipments.filter(s => s.status === 'Registered' || s.status === 'قيد الانتظار').length,
+    registered: filteredShipments.filter(s => s.status === 'Registered' || s.status === 'قيد الانتظار' || s.status === 'في انتظار الموافقة').length,
     returned: filteredShipments.filter(s => s.status === 'Returned' || s.status === 'مرتجع').length,
     totalCodCollected: deliveredShipments.reduce((sum, s) => sum + Number(s.price || 0), 0),
     grossProfits: deliveredShipments.reduce((sum, s) => sum + Number(s.delivery_fee || s.deliveryFee || 0) + Number(s.cod_fee || s.codFee || 0), 0),
@@ -616,6 +665,11 @@ export function AppProvider({ children }) {
       deleteBranch: wrapAction(db.deleteBranch),
       toggleBranchStatus: wrapAction(db.toggleBranchStatus),
       assignEntityToBranch: wrapAction(db.assignEntityToBranch),
+      interBranchSettlements,
+      settleBetweenBranches: wrapAction((payload) => db.settleBetweenBranches({
+        ...payload,
+        actor: currentUser?.name || 'المدير العام',
+      }), ['branches', 'safes', 'txLog']),
 
       // Unfiltered Global Data (for Super Admin's Branches Manager Inspector)
       allShipments: shipmentsList,
@@ -635,7 +689,9 @@ export function AppProvider({ children }) {
       transactionLog: filteredTxLog,
       drivers: scopedDrivers,
       driverSettlements: filteredSettlements,
-      cityPricing,
+      cityPricing: scopedCityPricing,
+      hqCityPricing: cityPricing,
+      branchPricingOverrides,
       tickets: filteredTickets,
       safes: scopedSafes,
       safeTransactions: scopedSafeTransactions,
@@ -694,10 +750,10 @@ export function AppProvider({ children }) {
         const resolvedSafe = (safeId && (effectiveBranchId === 'MAIN' || safeId !== 'SAFE-001')) ? safeId : defaultSafe;
         return db.settleDriver(driverId, amount, note, resolvedSafe);
       }, ['drivers', 'settlements', 'safes', 'txLog']),
-      updateCityFee: wrapAction(db.updateCityFee, ['pricing']),
-      toggleCityActive: wrapAction(db.toggleCityActive, ['pricing']),
-      addCity: wrapAction(db.addCity, ['pricing']),
-      deleteCity: wrapAction(db.deleteCity, ['pricing']),
+      updateCityFee: wrapAction((city, fee, codFee) => db.updateCityFee(city, fee, codFee, effectiveBranchId), ['pricing']),
+      toggleCityActive: wrapAction((city) => db.toggleCityActive(city, effectiveBranchId), ['pricing']),
+      addCity: wrapAction((city, fee, codFee) => db.addCity(city, fee, codFee, effectiveBranchId), ['pricing']),
+      deleteCity: wrapAction((city) => db.deleteCity(city, effectiveBranchId), ['pricing']),
       addSafe: wrapAction((data) => db.addSafe({
         ...data,
         branchId: data.branchId || effectiveBranchId,
